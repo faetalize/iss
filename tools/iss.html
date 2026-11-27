@@ -13,6 +13,8 @@
     --open: #1f8a4c; --open-bg: #dff3e6; --draft: #a46b00; --draft-bg: #fbefd2; --hold: #6e6d69; --hold-bg: #ecebe7;
     --done: #7a4fd0; --done-bg: #eee6fb; --unknown: #6e6d69; --danger: #c93a2e; --danger-bg: #fbe4e1;
     --shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px rgb(0 0 0 / .08);
+    --o-gray: #6e6d69; --o-blue: #2f6fdb; --o-green: #1f8a4c; --o-yellow: #946f00; --o-orange: #c2570c; --o-red: #c93a2e;
+    --o-pink: #c0347f; --o-purple: #7a4fd0;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
   }
   @media (prefers-color-scheme: dark) {
@@ -24,14 +26,18 @@
       --open: #5fd38d; --open-bg: #183223; --draft: #f2c25b; --draft-bg: #33280f; --hold: #a3a3a9; --hold-bg: #26262a;
       --done: #b99bff; --done-bg: #2a2340; --unknown: #a3a3a9; --danger: #ff8475; --danger-bg: #3a1c19;
       --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 12px 32px rgb(0 0 0 / .45);
+      --o-gray: #a3a3a9; --o-blue: #7aa7ff; --o-green: #5fd38d; --o-yellow: #f2c25b; --o-orange: #ff9f5a; --o-red: #ff8475;
+      --o-pink: #ff7ac0; --o-purple: #b99bff;
     }
   }
 
   * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  /* hidden wins over a class's display, like .btn's or .tabs' */
+  [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; }
   body { background: var(--bg); color: var(--text); font: 14px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
          -webkit-font-smoothing: antialiased; }
-  button, input, textarea { font: inherit; color: inherit; }
+  button, input, textarea, select { font: inherit; color: inherit; }
   a { color: var(--accent); text-underline-offset: 2px; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
   kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px;
@@ -129,6 +135,77 @@
   .k-loading .dot { animation: pulse .9s ease-in-out infinite alternate; }
   @keyframes pulse { to { opacity: .3; } }
 
+  /* GitHub views */
+  .c-GRAY { --c: var(--o-gray); } .c-BLUE { --c: var(--o-blue); } .c-GREEN { --c: var(--o-green); }
+  .c-YELLOW { --c: var(--o-yellow); } .c-ORANGE { --c: var(--o-orange); } .c-RED { --c: var(--o-red); }
+  .c-PINK { --c: var(--o-pink); } .c-PURPLE { --c: var(--o-purple); }
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 7px; border-radius: 999px; white-space: nowrap;
+          font-size: 11.5px; font-weight: 600; color: var(--c, var(--o-gray)); background: color-mix(in srgb, var(--c, var(--o-gray)) 14%, transparent); }
+  /* A milestone is the one chip filled in, so planned issues stand out from the rest */
+  .chip.ms { color: var(--accent-ink); background: var(--accent); }
+  .chip .ico { width: 11px; height: 11px; stroke-width: 2.2; }
+  /* A label in its own GitHub color, its text pulled toward the page's so pale ones stay readable */
+  .chip.lb { color: color-mix(in srgb, var(--c) 60%, var(--text)); }
+  .pick .chips-in { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  /* A parent's sub-issues, one segment each, done ones filled; past a dozen it's one bar */
+  .subs { display: inline-flex; align-items: center; gap: 6px; height: 19px; font: 11px var(--mono); color: var(--muted); }
+  .subs .sbar { display: inline-flex; gap: 2px; }
+  .subs .sbar i { width: 9px; height: 6px; border-radius: 2px; background: var(--line-strong); }
+  .subs .sbar i.on { background: var(--done); }
+  .subs .sbar.whole { width: 64px; height: 6px; border-radius: 3px; background: var(--line-strong); overflow: hidden; }
+  .subs .sbar.whole i { width: var(--p); height: 100%; border-radius: 0; background: var(--done); }
+  .row .chips { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .row .chips:empty { display: none; }
+  .row .m .pr { color: var(--accent); }
+  .grp .n { margin-left: auto; text-transform: none; letter-spacing: 0; font: 11.5px var(--mono); font-weight: 400; }
+  .more { width: 100%; border: 0; background: transparent; color: var(--muted); padding: 7px 10px 7px 34px; text-align: left;
+          font-size: 12.5px; border-radius: 9px; cursor: pointer; }
+  .more:hover { background: var(--hover); color: var(--text); }
+  /* Where you are, and a tree of everything to switch to: your issues, views, folders of views */
+  .switch { position: relative; }
+  .switch-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 10px; border-radius: 9px;
+                border: 1px solid var(--line); background: var(--panel); cursor: pointer; text-align: left; font-weight: 500; }
+  .switch-btn:hover { border-color: var(--line-strong); }
+  .switch-btn > .ico { color: var(--muted); }
+  .switch-btn .sw-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .switch-btn .n, .ti .n { font: 11.5px var(--mono); color: var(--faint); }
+  .switch-btn .ico:last-child { transition: transform .12s; }
+  .switch-btn[aria-expanded=true] .ico:last-child { transform: rotate(180deg); }
+  .tree { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; max-height: min(70vh, 560px); overflow: auto;
+          padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow); }
+  .ti { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 calc(8px + var(--d, 0) * 20px); border-radius: 8px;
+        cursor: pointer; color: var(--text); outline: none; }
+  .ti:hover, .ti:focus-visible { background: var(--hover); }
+  .ti.on { background: var(--sel); }
+  .ti > .ico { color: var(--muted); }
+  .ti.folder > .ico { transition: transform .12s; }
+  .ti.folder[aria-expanded=true] > .ico { transform: rotate(90deg); }
+  .ti .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ti.folder .nm { font-weight: 600; }
+  .ti.empty { color: var(--faint); font-size: 12.5px; cursor: default; }
+  .ti.empty:hover { background: none; }
+  .ti-edit { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent;
+             color: var(--muted); cursor: pointer; opacity: 0; }
+  .ti-edit .ico { width: 13px; height: 13px; }
+  .ti:is(:hover, :focus-visible) .ti-edit { opacity: 1; }
+  .ti-edit:hover { color: var(--text); background: var(--line); }
+  .ti.drop { box-shadow: inset 0 0 0 2px var(--accent); }
+  .ti.dragging { opacity: .45; }
+  .tree-foot { display: flex; gap: 6px; padding: 8px 2px 2px; margin-top: 6px; border-top: 1px solid var(--line); }
+  body.in-view #tabs { display: none; }
+  body.in-view .switch { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+  .triage { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-bottom: 22px; }
+  .pick { display: grid; gap: 5px; align-content: start; text-align: left; padding: 9px 11px; border: 1px solid var(--line);
+          border-radius: 11px; background: var(--panel); cursor: pointer; min-width: 0; }
+  .pick:hover { border-color: var(--line-strong); }
+  .pick:disabled { opacity: .5; cursor: default; }
+  .pick.busy { opacity: .6; pointer-events: none; }
+  .pick .pk { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .pick .pk kbd { margin-left: auto; }
+  .pick .none { color: var(--faint); font-size: 13px; }
+  .pick .chip { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .swatch { width: 9px; height: 9px; border-radius: 50%; background: var(--c, transparent); border: 1.5px solid var(--c, var(--line-strong)); flex: none; }
+
   /* detail */
   .detail { max-width: 920px; margin: 0 auto; padding: 0 36px 80px; }
   .bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 12px 36px;
@@ -172,6 +249,7 @@
   .editing textarea:focus { outline: none; }
 
   .md > h1:first-child { display: none; }
+  .md.gh > h1:first-child { display: block; }
   .md h1 { font-size: 20px; margin: 28px 0 10px; }
   .md h2 { font-size: 17px; margin: 28px 0 10px; letter-spacing: -.01em; }
   .md h3, .md h4, .md h5 { font-size: 15px; margin: 22px 0 8px; }
@@ -249,6 +327,14 @@
   .dlg .field { display: grid; gap: 6px; font-size: 13px; font-weight: 500; }
   .dlg input { height: 36px; border: 1px solid var(--line); border-radius: 9px; padding: 0 11px; background: var(--panel); font: 13px var(--mono); }
   .dlg input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+  .dlg textarea, .dlg select { border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; background: var(--panel); font: 13px/1.5 var(--mono); }
+  .dlg select { height: 36px; padding: 0 8px; font-family: inherit; }
+  .dlg textarea { resize: vertical; min-height: 84px; }
+  .dlg textarea:focus, .dlg select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+  .dlg .actions .spacer { flex: 1; }
+  .dlg .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .btn.quiet-danger { color: var(--danger); }
+  .btn.quiet-danger:hover { background: var(--danger-bg); }
   .dlg .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
   .dlg .error { color: var(--danger); font-size: 13px; min-height: 1.2em; }
   .dlg .opt { color: var(--faint); font-weight: 400; }
@@ -306,6 +392,10 @@
         <button class="icon-btn" id="refresh" data-tip="Refresh statuses" aria-label="Refresh statuses"></button>
         <button class="icon-btn new" id="new" data-tip="New issue (n)" data-tip-end aria-label="New issue"></button>
       </div>
+      <div class="switch" id="switcher" hidden>
+        <button class="switch-btn" id="switchBtn" aria-haspopup="tree" aria-expanded="false" title="Switch views (v)"></button>
+        <div class="tree" id="tree" role="tree" aria-label="Your issues and views" hidden></div>
+      </div>
       <div class="tabs" role="tablist" aria-label="Status" id="tabs"></div>
     </div>
     <nav class="list" id="list" aria-label="Issues"></nav>
@@ -358,10 +448,60 @@
   <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
 </dialog>
 
+<dialog id="viewDialog">
+  <form class="dlg" method="dialog" id="viewForm">
+    <h2 id="viewHead">New view</h2>
+    <p>GitHub search syntax. You can fetch multiple searches by separating them with a newline. Must contain at least either <code>repo:</code>, <code>user:</code>, <code>owner:</code> or <code>org:</code>.</p>
+    <label class="field">Name
+      <input id="viewName" placeholder="Triage" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="field">Searches
+      <textarea id="viewQueries" rows="3" placeholder="user:you is:issue is:open" spellcheck="false"></textarea>
+    </label>
+    <div class="pair">
+      <label class="field">Group by
+        <select id="viewGroup"></select>
+      </label>
+      <label class="field">Sort by
+        <select id="viewSort"></select>
+      </label>
+      <label class="field">Then
+        <select id="viewOrder">
+          <option value="created-desc">Newest</option><option value="created-asc">Oldest</option>
+          <option value="updated-desc">Recently updated</option><option value="updated-asc">Least recently updated</option>
+          <option value="comments-desc">Most commented</option><option value="comments-asc">Least commented</option>
+        </select>
+      </label>
+      <label class="field">Folder
+        <select id="viewFolder"></select>
+      </label>
+    </div>
+    <div class="error" id="viewError"></div>
+    <div class="actions"><button class="btn quiet-danger" type="button" id="viewDelete">Delete</button><button class="btn" type="button" id="viewDuplicate">Duplicate</button><span class="spacer"></span><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" value="go">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="folderDialog">
+  <form class="dlg" method="dialog" id="folderForm">
+    <h2 id="folderHead">New folder</h2>
+    <label class="field">Name
+      <input id="folderName" placeholder="Triage" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="error" id="folderError"></div>
+    <div class="actions"><button class="btn quiet-danger" type="button" id="folderDelete">Delete</button><span class="spacer"></span><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" value="go">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="picker" aria-label="Set a value">
+  <div class="pal-in"><span id="pickIcon"></span><input id="pickInput" autocomplete="off" spellcheck="false"></div>
+  <div class="pal-list" id="pickList" role="listbox"></div>
+  <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> <span id="pickHint">set</span></span><span><kbd>esc</kbd> close</span></div>
+</dialog>
+
 <div class="toast" id="toast" role="status"></div>
 <input type="file" id="filePick" multiple hidden>
 
-<script>
+<script nonce="__NONCE__">
 const TOKEN = "__TOKEN__";
 const $ = (id) => document.getElementById(id);
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -385,6 +525,12 @@ const P = {
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   x: "M6 6l12 12M18 6 6 18",
   cloud: "M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.3 1.6A3.8 3.8 0 0 1 17.5 18z",
+  flag: "M5 21V4M5 4h12l-2.5 4.5L17 13H5",
+  views: "M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12.5l8.5 4.5 8.5-4.5M3.5 16.5l8.5 4.5 8.5-4.5",
+  chev: "M10 7l5 5-5 5",
+  chevDown: "M7 10l5 5 5-5",
+  inbox: "M4 13h4.5l1.5 2.5h4l1.5-2.5H20M6 5h12l2 8v5.5a.5.5 0 0 1-.5.5h-15a.5.5 0 0 1-.5-.5V13z",
+  newFolder: "M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5zM12 10.5v5M9.5 13h5",
 };
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -459,6 +605,8 @@ function rowHtml(i) {
 }
 
 function renderList() {
+  renderSources();
+  if (source !== null) return renderViewList();
   renderTabs();
   const shown = visible();
   if (!shown.length) { $("list").innerHTML = `<p class="empty-list">Nothing here.</p>`; return; }
@@ -488,7 +636,7 @@ async function load(refresh) {
     applyStatuses();
     renderList();
     if (current && !issues.some((i) => i.name === current)) select(null);
-    else if (!current && !document.querySelector(".detail")) $("main").innerHTML = welcome();
+    else if (source === null && !current && !document.querySelector(".detail")) $("main").innerHTML = welcome();
   } catch (e) { toast(e.message, "refresh"); return; }
   const missing = issues.flatMap((i) => [i.url, ...i.links.map((l) => l.url)]).filter((u) => u && !(u in statusOf) && !asking.has(u));
   if (!missing.length) return;
@@ -522,25 +670,40 @@ async function hydrate(urls) {
 
 // --- Markdown, enough for these READMEs ---
 function inline(s, name) {
-  const codes = [];
-  s = s.replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(esc(c)) - 1}\u0000`);
+  // Every tag built here is set aside behind a placeholder, so the later patterns only ever see
+  // escaped text and can't rewrite a tag's attributes; the placeholder marks are taken out of
+  // the text first, so it can't fake one
+  const held = [];
+  const hold = (html) => `\u0001${held.push(html) - 1}\u0001`;
+  s = String(s).replace(/[\u0000\u0001]/g, "");
+  s = s.replace(/`([^`]+)`/g, (_, c) => hold(`<code>${esc(c)}</code>`));
   s = esc(s);
   const href = (u) => {
+    if (/^https:\/\//.test(name)) {
+      try { const r = new URL(u, name); return /^(https?|mailto):$/.test(r.protocol) ? r.href : "#"; } catch (e) { return "#"; }
+    }
     if (/^(https?:|mailto:|#)/.test(u)) return u;
     const other = u.match(/^\.\.\/([a-z0-9-]+)\/?$/);
     if (other) return "#" + other[1];
     return "/file/" + encodeURIComponent(name) + "/" + u.replace(/^\.\//, "");
   };
-  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt, u) => `<img alt="${alt}" src="${href(u)}" loading="lazy">`);
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => `<a href="${href(u)}"${/^https?:/.test(u) ? ' target="_blank" rel="noreferrer"' : ""}>${t}</a>`);
-  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:])/g, '$1<a href="$2" target="_blank" rel="noreferrer">$2</a>');
+  // The URL arrives escaped with the rest of the text; it's unescaped to resolve it, and the
+  // result escaped once again for the attribute, since resolving can bring back a quote
+  const unesc = (u) => u.replace(/&(lt|gt|quot|amp);/g, (_, e) => ({ lt: "<", gt: ">", quot: '"', amp: "&" })[e]);
+  const attr = (u) => esc(href(unesc(u))).replace(/'/g, "&#39;");
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt, u) => hold(`<img alt="${alt}" src="${attr(u)}" loading="lazy">`));
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) =>
+    hold(`<a href="${attr(u)}"${/^https?:/.test(u) ? ' target="_blank" rel="noreferrer"' : ""}>`) + t + hold("</a>"));
+  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)\u0001]+[^\s<).,;:\u0001])/g, (_, pre, u) =>
+    pre + hold(`<a href="${attr(u)}" target="_blank" rel="noreferrer">`) + u + hold("</a>"));
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   s = s.replace(/(^|[\s(])_([^_]+)_(?=[\s).,;:]|$)/g, "$1<em>$2</em>");
-  return s.replace(/\u0000(\d+)\u0000/g, (_, n) => `<code>${codes[n]}</code>`);
+  return s.replace(/\u0001(\d+)\u0001/g, (_, n) => held[n]);
 }
 
 function markdown(text, name) {
-  const lines = text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n");
+  // A README's front matter isn't shown; a GitHub description has none
+  const lines = (/^https:/.test(name) ? text : text.replace(/^---\n[\s\S]*?\n---\n/, "")).split("\n");
   const out = [];
   for (let i = 0; i < lines.length;) {
     const l = lines[i];
@@ -756,6 +919,14 @@ function renderLinks() {
   $("links").querySelectorAll("[data-unlink]").forEach((b) => b.onclick = () => unlinkUrl(b.dataset.unlink));
 }
 
+// Its parent, sub-issue progress and blocking links, each one a link to the other issue
+const related = (i) => [
+  i.parent ? relLink("part of", i.parent, i) : "",
+  ...i.blockedBy.map((l) => relLink("blocked by", l, i)),
+  ...i.blocking.map((l) => relLink("blocks", l, i)),
+  i.subs.total ? subsBar(i) : "",
+].join("");
+const relLink = (what, l, i) => `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noreferrer">${what} ${esc(refOf(l, i))}${icon("external")}</a>`;
 const extLink = (url) => `<a class="ext" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(url.replace(/^https?:\/\//, ""))}${icon("external")}</a>`;
 
 function openLink() {
@@ -909,7 +1080,8 @@ $("newForm").onsubmit = async (e) => {
   const name = $("newName").value.trim();
   try {
     await api("/api/new", { name, url, title: url ? newTitle : "" });
-    $("newDialog").close(); await load(false); await select(name);
+    $("newDialog").close(); if (source !== null) setSource(null);
+    await load(false); await select(name);
     if (!url) startEdit();
   } catch (err) { $("newError").textContent = err.message; }
 };
@@ -928,9 +1100,20 @@ function renderPalette() {
     ...(detail ? [{ t: "Add a link to this issue", ic: "link", run: openLink }] : []),
     { t: "Change issues folder", ic: "folder", run: () => setupFolder(true) },
     { t: view === "preview" ? "Show README source" : "Show README preview", ic: "code", run: () => setView(view === "preview" ? "source" : "preview") },
+    ...(gh ? [
+      ...(source !== null ? [{ t: "Your issues", ic: "folder", run: () => setSource(null) }] : []),
+      ...views.filter((v) => v.name !== source).map((v) => ({ t: "View: " + v.name, ic: "views", run: () => setSource(v.name) })),
+      { t: "New view", ic: "plus", run: () => openViewDialog(null) },
+      { t: "New folder", ic: "newFolder", run: () => openFolderDialog(null) },
+      ...(source !== null ? [{ t: "Edit this view", ic: "pencil", run: () => openViewDialog(source) }] : []),
+      { t: "Stop managing GitHub repos", ic: "x", run: stopGithub },
+    ] : [{ t: "Manage GitHub repos too", ic: "views", run: () => setupViews(() => {}) }]),
   ];
-  const fromIssues = issues.map((i) => ({ t: i.title, m: i.where + (i.ref ? " · " + i.ref : ""), k: kind(i), run: () => select(i.name), hay: i.title + " " + i.where + " " + i.name }));
-  palItems = [...fromIssues, ...cmds.map((c) => ({ ...c, hay: c.t }))].filter((x) => !q || x.hay.toLowerCase().includes(q));
+  const fromIssues = issues.map((i) => ({ t: i.title, m: i.where + (i.ref ? " · " + i.ref : ""), k: kind(i),
+    run: () => { if (source !== null) setSource(null); select(i.name); }, hay: i.title + " " + i.where + " " + i.name }));
+  const fromView = ghItems().map((i) => ({ t: i.title, m: repoName(i.repo) + " · #" + i.number, k: ghKind(i), run: () => selectGh(i.id),
+    hay: i.title + " " + i.repo + " #" + i.number }));
+  palItems = [...fromView, ...fromIssues, ...cmds.map((c) => ({ ...c, hay: c.t }))].filter((x) => !q || x.hay.toLowerCase().includes(q));
   palIndex = Math.min(palIndex, Math.max(palItems.length - 1, 0));
   $("palList").innerHTML = palItems.length ? palItems.map((x, n) => `
     <button class="pal-item ${x.k ? "k-" + x.k : ""}" role="option" aria-selected="${n === palIndex}" data-n="${n}">
@@ -949,21 +1132,672 @@ $("palInput").onkeydown = (e) => {
 $("palList").onclick = (e) => { const b = e.target.closest(".pal-item"); if (b) runPalette(+b.dataset.n); };
 $("palette").onclick = (e) => { if (e.target === $("palette")) $("palette").close(); };
 
+// --- GitHub views: saved searches over your own repos, run live, a page at a time ---
+let gh = null;        // null until asked, then whether iss manages your GitHub repos
+let tree = [];        // views.json in your issues repo: views, and folders of them ({ name, views })
+let views = [];       // every view in it, in folders or not: [{ name, queries, group, sort, order }]
+const flatten = (t) => t.flatMap((e) => e.views || [e]);
+const folderOf = (name) => tree.find((e) => e.views?.some((v) => v.name === name))?.name || "";
+let openFolders = new Set();
+try { openFolders = new Set(JSON.parse(localStorage.getItem("iss-folders") || "[]")); } catch (e) {}
+let source = null;    // null for your issues, else the open view's name
+let run = null;       // the open view's results: { name, extra, defs, order, groups: [{ label, segments: [{ label, searches }] }], error }
+let ghCurrent = null, ghDetail = null;  // the picked issue or PR, then { item, body, milestones }
+let runSeq = 0, extraTimer;
+
+// Statuses have a category but no color of their own
+const STATUS_COLOR = { backlog: "GRAY", planned: "BLUE", started: "YELLOW", completed: "PURPLE", not_planned: "GRAY", duplicate: "GRAY" };
+const color = (c) => /^[A-Z]+$/.test(c || "") ? c : "GRAY";
+const chip = (text, c, title) => `<span class="chip c-${color(c)}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
+const msChip = (m) => `<span class="chip ms" title="Milestone">${icon("flag")}${esc(m.title)}</span>`;
+const hex = (c) => /^[0-9a-f]{6}$/i.test(c || "") ? "#" + c : null;
+const labelChip = (l) => `<span class="chip lb" style="--c:${hex(l.color) || "var(--o-gray)"}" title="Label">${esc(l.name)}</span>`;
+const repoName = (r) => r.split("/")[1] || r;
+const ghRef = (i) => `${i.repo}/${i.number}`;
+const ghItems = () => (run?.groups || []).flatMap((g) => merged(g).items);
+const ghFind = (id) => ghItems().find((i) => i.id === id);
+// The dot is the state on GitHub, the same as your issues' dots; progress is the status and the PRs
+function ghKind(i) {
+  if (i.kind === "pr") return i.state === "open" ? (i.draft ? "draft" : "open") : i.state === "merged" ? "done" : "unknown";
+  return i.state === "open" ? "open" : "done";
+}
+// The state on GitHub, which every issue has, status or not: an issue in Backlog is open
+const ghLabel = (i) => i.kind === "pr" && i.state === "open" && i.draft ? "draft" : i.state;
+// GitHub does all the ordering, and iss never reorders what it fetched. A view's order is walked:
+// a group is its segments one after another (one per value it sorts by, in that value list's order),
+// and a segment is its lines, each sorted by GitHub in the view's own order. Lines merge in that
+// order, so a segment shows what every unfinished line has already reached, and holds the rest
+// until they catch up. Shown one after another, that's the whole result in order, a page at a time.
+const SORT_KEY = { created: (i) => i.created, updated: (i) => i.updated, comments: (i) => i.comments };
+function byKey(a, b) {
+  const [key, dir] = (run?.order || "created-desc").split("-"), x = SORT_KEY[key](a), y = SORT_KEY[key](b);
+  const c = x < y ? -1 : x > y ? 1 : 0;
+  return dir === "asc" ? c : -c;
+}
+const order = (a, b) => byKey(a, b) || (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : b.number - a.number);
+function segmentView(seg) {
+  const seen = new Map();
+  for (const s of seg.searches) for (const i of s.items) if (!seen.has(i.id)) seen.set(i.id, i);
+  const more = seg.searches.some((s) => s.more);
+  // A line that hasn't answered yet, or has nothing to show yet, could hold the very first one
+  if (seg.searches.some((s) => s.more && !s.items.length)) return { items: [], more, seen };
+  let items = [...seen.values()].sort(order);
+  const edges = seg.searches.filter((s) => s.more).map((s) => s.items[s.items.length - 1]);
+  if (edges.length) { const edge = edges.sort(order)[0]; items = items.filter((i) => byKey(i, edge) <= 0); }
+  return { items, more, seen };
+}
+function merged(g) {
+  const items = [];
+  let more = false, total = 0, exact = true;
+  for (const seg of g.segments) {
+    const m = segmentView(seg);
+    // Lines overlap, and a -linked:open-issue line leaves some of GitHub's count out, so those
+    // only know their total once they're all loaded
+    if (seg.searches.length === 1 && !seg.searches[0].loose) total += seg.searches[0].count;
+    else if (!m.more) total += m.seen.size;
+    else { total += Math.max(m.seen.size, ...seg.searches.filter((s) => !s.loose).map((s) => s.count)); exact = false; }
+    if (more) continue;  // the next segment waits until this one is done
+    items.push(...m.items);
+    more = m.more;
+  }
+  return { items, more, total, count: total + (exact ? "" : "+"), loading: g.loading };
+}
+const typeOf = (i) => i.kind === "pr" ? `<span class="tag">PR</span>` : i.type ? `<span class="tag">${esc(i.type)}</span>` : "";
+
+// Another issue the way a row names it: just #12 in the same repo, with the repo's name otherwise
+const refOf = (l, i) => (l.repo === i.repo ? "" : repoName(l.repo) + " ") + "#" + l.number;
+function subsBar(i) {
+  const { total, done } = i.subs;
+  const bar = total <= 12 ? `<span class="sbar">${Array.from({ length: total }, (_, n) => `<i${n < done ? ' class="on"' : ""}></i>`).join("")}</span>`
+    : `<span class="sbar whole"><i style="--p:${Math.round(done / total * 100)}%"></i></span>`;
+  return `<span class="subs" title="Sub-issues: ${done} of ${total} done">${bar}${done}/${total}</span>`;
+}
+function chips(i) {
+  if (i.kind === "pr") return i.labels.map(labelChip).join("") + (i.milestone ? msChip(i.milestone) : "");
+  return [
+    // What it waits on comes first, so a blocked issue shows it at a glance
+    ...i.blockedBy.map((l) => chip("blocked by " + refOf(l, i), "RED", "Blocked by an open issue")),
+    ...i.blocking.map((l) => chip("blocks " + refOf(l, i), "ORANGE", "Holds up an open issue")),
+    i.status ? chip(i.status.name, STATUS_COLOR[i.status.category], "Status") : "",
+    ...(run?.defs?.fields || []).filter((f) => i.fields[f.name]).map((f) => chip(i.fields[f.name].name, i.fields[f.name].color, f.name)),
+    ...i.labels.map(labelChip),
+    i.milestone ? msChip(i.milestone) : "",
+    i.subs.total ? subsBar(i) : "",
+  ].join("");
+}
+
+function ghRowHtml(i, k) {
+  // An issue lists the PRs that close it, an open one marked as the work in progress; a PR lists the issues it closes
+  const ref = (l) => (l.repo === i.repo ? "" : repoName(l.repo) + " ") + "#" + l.number;
+  const refs = i.kind === "pr" ? (i.linked.length ? "fixes " + esc(i.linked.map(ref).join(", ")) : "")
+    : i.linked.map((l) => l.state === "open" ? `<span class="pr">PR ${esc(ref(l))}</span>` : `PR ${esc(ref(l))} ${esc(l.state)}`).join(", ");
+  return `<button class="row k-${ghKind(i)}" data-id="${esc(i.id)}" data-s="${k}" aria-current="${i.id === ghCurrent}">
+    <span class="dot" title="${esc(ghLabel(i))}"></span>
+    <span class="t">${inline(i.title, "")}</span>
+    <span class="m">${project(repoName(i.repo))} #${i.number}${typeOf(i)}${i.parent ? ` · part of ${esc(refOf(i.parent, i))}` : ""}${refs ? ` · ${refs}` : ""}</span>
+    <span class="chips">${chips(i)}</span>
+  </button>`;
+}
+
+function renderSources() {
+  $("switcher").hidden = !gh;
+  if (!gh) return;
+  const counts = run?.name === source && !run.error ? run.groups.map((g) => merged(g)) : null;
+  const total = counts && counts.reduce((n, m) => n + m.total, 0) + (counts.some((m) => m.count.endsWith("+")) ? "+" : "");
+  $("switchBtn").innerHTML = source === null
+    ? `${icon("inbox")}<span class="sw-name">Your issues</span><span class="n">${issues.length}</span>${icon("chevDown")}`
+    : `${icon("views")}<span class="sw-name">${esc(source)}</span>${total !== null ? `<span class="n">${total}</span>` : ""}${icon("chevDown")}`;
+  if (!$("tree").hidden) renderTree();
+}
+
+// A folder opens downward, its views indented under it; the open view's folder is always open
+function renderTree() {
+  const focused = document.activeElement?.closest?.(".ti")?.dataset;
+  const edit = (attr, name, what) => `<button class="ti-edit" ${attr}="${esc(name)}" tabindex="-1" title="Edit ${what} ${esc(name)}" aria-label="Edit ${what} ${esc(name)}">${icon("pencil")}</button>`;
+  const view = (v, depth, folder) => `<div class="ti${source === v.name ? " on" : ""}" role="treeitem" tabindex="-1" draggable="true" style="--d:${depth}"
+      data-src="${esc(v.name)}" data-in="${esc(folder)}" aria-selected="${source === v.name}">${icon("views")}<span class="nm">${esc(v.name)}</span>${edit("data-edit-view", v.name, "view")}</div>`;
+  const folder = (f) => {
+    const open = openFolders.has(f.name) || f.views.some((v) => v.name === source);
+    return `<div class="ti folder" role="treeitem" tabindex="-1" style="--d:0" data-folder="${esc(f.name)}" aria-expanded="${open}">${icon("chev")}<span class="nm">${esc(f.name)}</span><span class="n">${f.views.length}</span>${edit("data-edit-folder", f.name, "folder")}</div>`
+      + (!open ? "" : f.views.length ? f.views.map((v) => view(v, 1, f.name)).join("") : `<div class="ti empty" style="--d:1" data-in="${esc(f.name)}">Empty, drag a view here</div>`);
+  };
+  $("tree").innerHTML = `<div class="ti${source === null ? " on" : ""}" role="treeitem" tabindex="-1" style="--d:0" data-src="" data-in="" aria-selected="${source === null}">${icon("inbox")}<span class="nm">Your issues</span><span class="n">${issues.length}</span></div>`
+    + tree.map((e) => e.views ? folder(e) : view(e, 0, "")).join("")
+    + `<div class="tree-foot"><button class="btn sm" data-new-view>${icon("plus")}<span>New view</span></button><button class="btn sm" data-new-folder>${icon("newFolder")}<span>New folder</span></button></div>`;
+  // Keep the keyboard where it was across a redraw, like after opening a folder
+  const again = focused && [...$("tree").querySelectorAll(".ti")].find((t) => t.dataset.src === focused.src && t.dataset.folder === focused.folder);
+  again?.focus();
+}
+
+function openTree() {
+  if (!gh) return;
+  $("tree").hidden = false; $("switchBtn").setAttribute("aria-expanded", "true");
+  renderTree();
+  ($("tree").querySelector(".ti.on") || $("tree").querySelector(".ti"))?.focus();
+}
+function closeTree(refocus) {
+  if ($("tree").hidden) return;
+  $("tree").hidden = true; $("switchBtn").setAttribute("aria-expanded", "false");
+  if (refocus) $("switchBtn").focus();
+}
+$("switchBtn").onclick = () => $("tree").hidden ? openTree() : closeTree();
+document.addEventListener("mousedown", (e) => { if (!$("switcher").contains(e.target)) closeTree(); });
+
+$("tree").onclick = (e) => {
+  const b = e.target.closest("button"), t = e.target.closest(".ti");
+  if (b && "newView" in b.dataset) { closeTree(); openViewDialog(null); }
+  else if (b && "newFolder" in b.dataset) { closeTree(); openFolderDialog(null); }
+  else if (b && "editView" in b.dataset) { closeTree(); openViewDialog(b.dataset.editView); }
+  else if (b && "editFolder" in b.dataset) { closeTree(); openFolderDialog(b.dataset.editFolder); }
+  else if (t && "folder" in t.dataset) toggleFolder(t.dataset.folder);
+  else if (t && "src" in t.dataset) { closeTree(); if ((t.dataset.src || null) !== source) setSource(t.dataset.src || null); }
+};
+// Up and down move through it, right and left open and close folders, Enter picks
+$("tree").onkeydown = (e) => {
+  const rows = [...$("tree").querySelectorAll(".ti[tabindex]")], at = rows.indexOf(document.activeElement), t = rows[at];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]?.focus(); }
+  else if (e.key === "Enter" && t) { e.preventDefault(); t.click(); }
+  else if (e.key === "ArrowRight" && t?.dataset.folder !== undefined && t.getAttribute("aria-expanded") === "false") toggleFolder(t.dataset.folder);
+  else if (e.key === "ArrowLeft" && t?.dataset.folder !== undefined && t.getAttribute("aria-expanded") === "true") toggleFolder(t.dataset.folder);
+  else if (e.key === "ArrowLeft" && t?.dataset.in) rows.find((r) => r.dataset.folder === t.dataset.in)?.focus();
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTree(true); }
+};
+
+// Drag a view onto a folder to move it in, or onto anything outside a folder to move it out
+let dragged = null;
+const dropFolder = (e) => {
+  const t = e.target.closest(".ti");
+  return t ? (t.dataset.folder ?? t.dataset.in ?? "") : "";
+};
+$("tree").addEventListener("dragstart", (e) => {
+  const t = e.target.closest(".ti[draggable]");
+  if (!t) return;
+  dragged = t.dataset.src; t.classList.add("dragging");
+  e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragged);
+});
+$("tree").addEventListener("dragend", () => { dragged = null; $("tree").querySelectorAll(".dragging, .drop").forEach((t) => t.classList.remove("dragging", "drop")); });
+$("tree").addEventListener("dragover", (e) => {
+  if (dragged === null) return;
+  e.preventDefault();
+  const want = dropFolder(e);
+  $("tree").querySelectorAll(".ti").forEach((t) => t.classList.toggle("drop", want ? t.dataset.folder === want : t.dataset.src === ""));
+});
+$("tree").addEventListener("drop", async (e) => {
+  if (dragged === null) return;
+  e.preventDefault();
+  const name = dragged, folder = dropFolder(e);
+  if (folder === folderOf(name)) return;
+  try {
+    setTree((await api("/api/views/move", { name, folder })).views);
+    if (folder) { openFolders.add(folder); try { localStorage.setItem("iss-folders", JSON.stringify([...openFolders])); } catch (err) {} }
+    renderSources();
+    toast(folder ? `Moved ${name} to ${folder}` : `Moved ${name} out of its folder`, "views");
+  } catch (err) { toast(err.message, "views"); }
+});
+
+function renderViewList() {
+  if (!run || run.name !== source) { $("list").innerHTML = `<p class="empty-list">Searching GitHub…</p>`; return; }
+  if (run.error) { $("list").innerHTML = `<p class="empty-list">${esc(run.error)}</p>`; return; }
+  const shown = run.groups.map((g, k) => [merged(g), g, k]).filter(([m]) => m.items.length || m.more);
+  if (!shown.length) { $("list").innerHTML = `<p class="empty-list">Nothing here.</p>`; return; }
+  $("list").innerHTML = shown.map(([m, g, k]) => {
+    const capped = g.segments.some((seg) => seg.searches.some((s) => s.count > 1000))
+      ? ` title="GitHub only pages through the first 1,000 of a search"` : "";
+    const head = g.label ? `<div class="grp"><span>${esc(g.label)}</span><span class="n"${capped}>${m.count}</span></div>` : `<div style="height:8px"></div>`;
+    const more = m.more ? `<button class="more" data-more="${k}">${m.loading ? "Loading…" : "Load more"}</button>` : "";
+    return head + m.items.map((i) => ghRowHtml(i, k)).join("") + more;
+  }).join("");
+}
+
+function viewWelcome() {
+  return `<div class="welcome"><div>
+    <span class="mark">${icon("views")}</span>
+    <h2>Pick an issue or PR</h2>
+    <div>Straight from GitHub, nothing is kept here.</div>
+    <div class="keys">
+      <span><kbd>j</kbd> <kbd>k</kbd></span><span>step through the list</span>
+      <span><kbd>1</kbd> … <kbd>9</kbd></span><span>set its status, type, fields, milestone or labels</span>
+      <span><kbd>o</kbd></span><span>open it on GitHub</span>
+      <span><kbd>/</kbd></span><span>add to the search</span>
+      <span><kbd>v</kbd></span><span>switch views</span>
+    </div></div></div>`;
+}
+
+function setSource(name, ref = null) {
+  if (editing && dirty && !confirm("Discard your unsaved changes?")) return;
+  source = name; editing = false; dirty = false; current = null; detail = null; ghCurrent = null; ghDetail = null;
+  runSeq++; clearTimeout(extraTimer); $("refresh").classList.remove("spin");
+  document.body.classList.toggle("in-view", name !== null);
+  document.body.classList.remove("show-detail");
+  $("search").value = "";
+  $("search").placeholder = name !== null ? "Add to the search" : "Filter issues";
+  $("search").setAttribute("aria-label", $("search").placeholder);
+  history.replaceState(null, "", name !== null ? "#view/" + encodeURIComponent(name) : location.pathname);
+  renderList();
+  $("main").innerHTML = name !== null ? viewWelcome() : welcome();
+  if (name !== null) runView({ pick: ref });
+}
+
+async function runView({ fresh = false, pick = null } = {}) {
+  const name = source, extra = $("search").value.trim(), n = ++runSeq;
+  if (run?.name !== name) { run = null; renderList(); }
+  $("refresh").classList.add("spin");
+  let r;
+  try { r = await api("/api/gh/run", { name, extra, fresh }); }
+  catch (e) { r = { error: e.message }; }
+  if (n !== runSeq || source !== name) return;
+  $("refresh").classList.remove("spin");
+  run = { name, extra, sig: r.sig, defs: r.defs, defsByOwner: r.defsByOwner || {}, order: r.order, error: r.error, groups: (r.groups || []).map((g) => ({
+    label: g.label, segments: g.segments.map((seg) => ({ label: seg.label,
+      searches: seg.counts.map((count, n) => ({ count, loose: seg.loose[n], items: [], cursor: null, more: count > 0 })) })) })) };
+  renderList();
+  // Counts come first; then each group's first page, all at once
+  await Promise.all(run.groups.map((g, k) => loadMore(k, 25)));
+  if (n !== runSeq || source !== name) return;
+  if (pick) { const i = ghItems().find((x) => ghRef(x) === pick); if (i) selectGh(i.id); }
+  // Keep what's open; it may have changed since, or left the view
+  else if (ghDetail) { const i = ghFind(ghDetail.item.id); if (i) { ghDetail.item = i; renderGhDetail(); } }
+}
+
+// Walk a group until want more can show: lines of the segment it's on that haven't been asked yet go
+// first, together; after that, the next page of whichever line is holding the segment's order back
+async function loadMore(k, want = 25) {
+  const g = run?.groups[k], at = run;
+  if (g?.loading) return g.loading;  // the load already on its way, for anyone who needs to wait for it
+  if (!g || !merged(g).more) return;
+  g.loading = walk(g, k, at, want);
+  renderList();
+  await g.loading;
+  g.loading = null;
+  if (run === at) renderList();
+}
+async function walk(g, k, at, want) {
+  const goal = merged(g).items.length + want;
+  try {
+    while (run === at && merged(g).more && merged(g).items.length < goal) {
+      const sk = g.segments.findIndex((seg) => segmentView(seg).more), seg = g.segments[sk];
+      const open = seg.searches.map((s, n) => n).filter((n) => seg.searches[n].more);
+      const unasked = open.filter((n) => !seg.searches[n].items.length);  // not asked yet, or nothing kept so far
+      const ask = (unasked.length ? unasked : [open.sort((a, b) => order(seg.searches[a].items.at(-1), seg.searches[b].items.at(-1)))[0]]).slice(0, 20);
+      const r = await api("/api/gh/pages", { name: at.name, extra: at.extra, sig: at.sig, want: ask.map((n) => [k, sk, n, seg.searches[n].cursor]) });
+      // A page can come back empty after leaving out carried PRs, and still have more after it
+      ask.forEach((n, x) => { const s = seg.searches[n], pg = r.pages[x]; s.items.push(...pg.items); s.cursor = pg.cursor; s.more = pg.more && pg.fetched > 0; });
+    }
+  } catch (e) { toast(e.message, "refresh"); }
+}
+
+// j at the end of a section with more to load loads it first, so stepping never stops early
+async function stepGh(dir) {
+  const from = ghCurrent, rowsNow = () => [...document.querySelectorAll(".row[data-id]")];
+  let rows = rowsNow(), at = rows.findIndex((r) => r.dataset.id === from);
+  const g = at >= 0 && run?.groups[+rows[at].dataset.s];
+  if (dir > 0 && g && rows[at + 1]?.dataset.s !== rows[at].dataset.s && (g.loading || merged(g).more)) {
+    await loadMore(+rows[at].dataset.s, 1);
+    // Something else moved the selection while it loaded, like a click or another step: it wins
+    if (ghCurrent !== from) return;
+    rows = rowsNow(); at = rows.findIndex((r) => r.dataset.id === from);
+  }
+  if (rows.length) selectGh(rows[at < 0 ? 0 : Math.max(0, Math.min(at + dir, rows.length - 1))].dataset.id);
+}
+
+async function selectGh(id, { scroll = true } = {}) {
+  const i = id && ghFind(id);
+  ghCurrent = i ? id : null;
+  document.body.classList.toggle("show-detail", !!i);
+  history.replaceState(null, "", "#view/" + encodeURIComponent(source) + (i ? "/" + ghRef(i) : ""));
+  renderList();
+  if (scroll) document.querySelector(".row[aria-current=true]")?.scrollIntoView({ block: "nearest" });
+  if (!i) { ghDetail = null; $("main").innerHTML = viewWelcome(); return; }
+  ghDetail = { item: i, body: null, milestones: null, labels: null };
+  renderGhDetail();
+  $("main").scrollTop = 0;
+  try {
+    const d = await api("/api/gh/item", { id });
+    if (ghCurrent !== id) return;
+    ghDetail.body = d.body; ghDetail.milestones = d.milestones; ghDetail.labels = d.labels;
+    swap(d.item);
+    if ($("picker").open) renderPicker();
+  } catch (e) { if (ghCurrent === id) { ghDetail.error = e.message; renderGhDetail(); } }
+}
+
+// An issue that changed takes its old one's place, even if it no longer matches the view,
+// so triaging doesn't move it out from under you; refresh to re-run the searches
+function swap(item) {
+  // Its place in the list stays the one it was fetched with: an edit changes when it was updated,
+  // which is also where a list sorted by that would put it, and possibly where loading resumes
+  const keep = (x) => ({ ...item, created: x.created, updated: x.updated, comments: x.comments });
+  for (const g of run?.groups || []) for (const seg of g.segments) for (const s of seg.searches) s.items = s.items.map((x) => x.id === item.id ? keep(x) : x);
+  if (ghDetail?.item.id === item.id) ghDetail.item = item;
+  renderList();
+  if (ghDetail?.item.id === item.id) renderGhDetail();
+}
+
+function renderGhDetail() {
+  const d = ghDetail, i = d.item;
+  const linked = i.linked.map((l) => `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noreferrer">${
+    i.kind === "pr" ? "fixes" : l.state !== "open" ? esc(l.state) + " PR" : l.draft ? "draft PR" : "PR"} ${l.repo === i.repo ? "" : esc(repoName(l.repo)) + " "}#${l.number}${icon("external")}</a>`).join("");
+  // The badge is whether it's open or closed, which the status card doesn't say; the type card shows the type
+  const typed = pickers(i).some((p) => p.what === "type" && p.current);
+  const body = d.error ? `<p>${esc(d.error)}</p>` : d.body === null ? `<p class="none">Loading…</p>`
+    : d.body.trim() ? markdown(d.body, i.url) : `<p class="none">No description.</p>`;
+  $("main").innerHTML = `<div class="detail">
+    <div class="bar">
+      <button class="icon-btn back" id="back" aria-label="Back to the list">${icon("back")}</button>
+      <span class="crumbs">${esc(i.repo)} #${i.number}</span>
+      <div class="tools" role="group" aria-label="On GitHub">
+        <button class="icon-btn" id="copy" data-tip="Copy link" aria-label="Copy link">${icon("copy")}</button>
+        <a class="icon-btn" href="${esc(i.url)}" target="_blank" rel="noreferrer" data-tip="Open on GitHub (o)" data-tip-end aria-label="Open on GitHub">${icon("external")}</a>
+      </div>
+    </div>
+    <h1 class="title">${inline(i.title, "")}</h1>
+    <div class="links"><div class="facts">
+      <span class="badge k-${ghKind(i)}"><span class="dot"></span>${esc(ghLabel(i))}</span>${typed ? "" : typeOf(i)}
+      <span>by ${esc(i.author)}</span>${linked}${i.kind === "issue" ? related(i) : ""}
+    </div></div>
+    <section class="triage" id="triage">${pickers(i).map(pickHtml).join("")}</section>
+    <section class="doc">
+      <header class="doc-head"><span class="doc-name">Description</span>
+        <a class="btn sm" href="${esc(i.url)}" target="_blank" rel="noreferrer">${icon("external")}<span>Reply on GitHub</span></a></header>
+      <div class="doc-body md gh">${body}</div>
+    </section>
+  </div>`;
+  $("back").onclick = () => selectGh(null);
+  $("copy").onclick = () => copy(i.url, "Link copied");
+  $("triage").onclick = (e) => { const b = e.target.closest(".pick"); if (b) openPicker(+b.dataset.n); };
+  $("main").querySelectorAll(".copy-code").forEach((b) => b.onclick = () => copy(b.previousElementSibling.textContent, "Copied"));
+}
+
+// The triage edits, numbered in the order they show: status, type, each single select field, milestone.
+// A PR only has a milestone. Duplicate isn't offered, since it needs the issue it duplicates.
+function pickers(i) {
+  // The item's own account's, since a view can search several and the ids differ between them
+  const defs = run?.defsByOwner?.[i.repo.split("/")[0].toLowerCase()] || run?.defs || { fields: [], statuses: [], types: [] };
+  const milestone = { what: "milestone", label: "Milestone", can: i.can.milestone, current: i.milestone && msChip(i.milestone), options: () => {
+    const open = ghDetail?.milestones || [];
+    const list = i.milestone && !open.some((m) => m.id === i.milestone.id) ? [i.milestone, ...open] : open;
+    return [...list.map((m) => ({ label: m.title, value: m.id, now: m.id === i.milestone?.id })),
+            { label: "No milestone", value: null, now: !i.milestone, note: ghDetail?.milestones ? "" : "loading the others…" }];
+  } };
+  // Several at once, so its picker toggles one at a time and stays open
+  const labels = { what: "label", label: "Labels", multi: true, can: i.can.labels,
+    current: i.labels.length ? `<span class="chips-in">${i.labels.map(labelChip).join("")}</span>` : null, options: () => {
+      const all = ghDetail?.labels || [];
+      const list = [...i.labels.filter((l) => !all.some((a) => a.id === l.id)), ...all]
+        .map((l) => ({ label: l.name, value: l.id, hex: l.color, now: i.labels.some((x) => x.id === l.id) }));
+      return ghDetail?.labels ? list : [...list, { label: "Loading the repo's labels…", value: null, now: true }];
+    } };
+  if (i.kind === "pr") return [milestone, labels];
+  return [
+    { what: "status", label: "Status", can: i.can.status && defs.statuses.length > 0,
+      current: i.status && chip(i.status.name, STATUS_COLOR[i.status.category]),
+      options: () => defs.statuses.filter((s) => s.category !== "duplicate").map((s) => ({
+        label: s.name, value: s.id, color: STATUS_COLOR[s.category], now: s.id === i.status?.id,
+        note: s.closed && i.state === "open" ? "closes it" : !s.closed && i.state !== "open" ? "reopens it" : "" })) },
+    ...(defs.types?.length ? [{ what: "type", label: "Type", can: i.can.type, current: i.type && chip(i.type, "GRAY"),
+      options: () => [...defs.types.map((t) => ({ label: t.name, value: t.id, now: t.id === i.typeId })),
+                      { label: "No type", value: null, now: !i.typeId }] }] : []),
+    ...defs.fields.filter((f) => f.options).map((f) => {
+      const v = i.fields[f.name];
+      return { what: "field", field: f.id, label: f.name, can: i.can.fields, current: v && chip(v.name, v.color),
+        options: () => [...f.options.map((o) => ({ label: o.name, value: o.id, color: o.color, now: o.id === v?.option })),
+                        { label: "No " + f.name.toLowerCase(), value: null, now: !v }] };
+    }),
+    milestone,
+    labels,
+  ];
+}
+
+const pickHtml = (p, n) => `<button class="pick" data-n="${n}"${p.can ? "" : " disabled"}>
+    <span class="pk">${esc(p.label)}${n < 9 ? `<kbd>${n + 1}</kbd>` : ""}</span>
+    ${p.current || `<span class="none">None</span>`}</button>`;
+
+let picking = null, pickOpts = [], pickIndex = 0;
+function openPicker(n) {
+  const i = ghDetail?.item, p = i && pickers(i)[n];
+  if (!p?.can || document.querySelector("dialog[open]")) return;
+  picking = { n, id: i.id };
+  $("pickInput").value = "";
+  $("pickInput").placeholder = "Set the " + p.label.toLowerCase();
+  pickIndex = Math.max(0, p.options().findIndex((o) => o.now));
+  $("pickHint").textContent = p.multi ? "add or remove" : "set";
+  renderPicker();
+  $("picker").showModal(); $("pickInput").focus();
+}
+function renderPicker() {
+  const i = ghDetail?.item, p = i?.id === picking?.id && pickers(i)[picking.n];
+  if (!p) { $("picker").close(); return; }
+  const q = $("pickInput").value.trim().toLowerCase();
+  pickOpts = p.options().filter((o) => !q || o.label.toLowerCase().includes(q));
+  pickIndex = Math.min(pickIndex, Math.max(pickOpts.length - 1, 0));
+  $("pickList").innerHTML = pickOpts.length ? pickOpts.map((o, n) => `
+    <button class="pal-item" role="option" aria-selected="${n === pickIndex}" data-n="${n}">
+      <span class="swatch ${o.color ? "c-" + color(o.color) : ""}"${hex(o.hex) ? ` style="--c:${hex(o.hex)}"` : ""}></span><span class="t">${esc(o.label)}</span>
+      ${o.note ? `<span class="m">${esc(o.note)}</span>` : ""}${o.now ? icon("check") : ""}
+    </button>`).join("") : `<p class="empty-list">No matches.</p>`;
+  $("pickList").querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+}
+async function runPick(n) {
+  const o = pickOpts[n], item = ghDetail?.item;
+  if (!o || item?.id !== picking?.id || picking.busy) return;
+  const p = pickers(item)[picking.n];
+  if (p.multi) {
+    picking.busy = true;
+    try {
+      swap((await api("/api/gh/set", { id: item.id, kind: item.kind, what: p.what, value: o.value, on: !o.now })).item);
+      toast(`${o.now ? "Removed" : "Added"} ${o.label}`);
+    } catch (e) { toast(e.message, "x"); }
+    if (picking) picking.busy = false;
+    if ($("picker").open) renderPicker();
+    return;
+  }
+  $("picker").close();
+  if (o.now) return;
+  const button = document.querySelector(`.pick[data-n="${picking.n}"]`);
+  button?.classList.add("busy");
+  try {
+    swap((await api("/api/gh/set", { id: item.id, kind: item.kind, what: p.what, field: p.field, value: o.value })).item);
+    toast(`${p.label}: ${o.label}`);
+  } catch (e) { toast(e.message, "x"); button?.classList.remove("busy"); }
+}
+$("pickInput").oninput = () => { pickIndex = 0; renderPicker(); };
+$("pickInput").onkeydown = (e) => {
+  if (e.key === "ArrowDown") { e.preventDefault(); pickIndex = Math.min(pickIndex + 1, pickOpts.length - 1); renderPicker(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); pickIndex = Math.max(pickIndex - 1, 0); renderPicker(); }
+  if (e.key === "Enter") { e.preventDefault(); runPick(pickIndex); }
+};
+$("pickList").onclick = (e) => { const b = e.target.closest(".pal-item"); if (b) runPick(+b.dataset.n); };
+$("picker").onclick = (e) => { if (e.target === $("picker")) $("picker").close(); };
+
+// --- making and changing views ---
+let viewEditing = null, keysTimer, keysAsked = 0;
+function openViewDialog(name) {
+  const v = name !== null ? views.find((x) => x.name === name) : null;
+  viewEditing = v ? v.name : null;
+  $("viewHead").textContent = v ? "Edit view" : "New view";
+  $("viewName").value = v?.name || "";
+  $("viewQueries").value = (v?.queries || []).join("\n");
+  $("viewError").textContent = "";
+  $("viewDelete").hidden = $("viewDuplicate").hidden = !v;
+  $("viewFolder").innerHTML = `<option value="">No folder</option>`
+    + tree.filter((e) => e.views).map((f) => `<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("");
+  $("viewFolder").value = v ? folderOf(v.name) : "";
+  fillKeys(v?.group || "", v?.sort || "", null);
+  $("viewOrder").value = v?.order || "created-desc";
+  $("viewDialog").showModal(); $("viewName").focus();
+  if (v) loadKeys();
+}
+// What a view can be grouped and sorted by comes from GitHub, once a search says where to look
+function fillKeys(group, sort, defs) {
+  for (const [id, value] of [["viewGroup", group], ["viewSort", sort]]) {
+    const by = defs ? [...defs.keys] : [];
+    if (value && !by.some(([k]) => k === value)) by.push([value, value]);
+    $(id).innerHTML = `<option value="">Nothing</option>` + by.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("");
+    $(id).value = value;
+  }
+}
+async function loadKeys() {
+  const queries = $("viewQueries").value.split("\n").map((q) => q.trim()).filter(Boolean), n = ++keysAsked;
+  if (!queries.length) return;
+  try {
+    const defs = await api("/api/gh/defs", { queries });
+    if (n === keysAsked) fillKeys($("viewGroup").value, $("viewSort").value, defs);
+  } catch (e) {}
+}
+$("viewQueries").oninput = () => { $("viewError").textContent = ""; clearTimeout(keysTimer); keysTimer = setTimeout(loadKeys, 500); };
+$("viewName").oninput = () => { $("viewError").textContent = ""; };
+$("viewQueries").onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); $("viewForm").requestSubmit(); } };
+$("viewForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const view = { name: $("viewName").value.trim(), queries: $("viewQueries").value.split("\n"),
+                 group: $("viewGroup").value, sort: $("viewSort").value, order: $("viewOrder").value };
+  try {
+    setTree((await api("/api/views/save", { old: viewEditing, view, folder: $("viewFolder").value })).views);
+    $("viewDialog").close();
+    // A new view opens; an edited one re-runs if it's open, and otherwise you stay where you are
+    if (viewEditing === null || viewEditing === source) { run = null; setSource(view.name); } else renderSources();
+    toast("Saved " + view.name, "views");
+  } catch (err) { $("viewError").textContent = err.message; }
+};
+// The dialog turns into a new view with the same settings, to save at the top or in any folder
+$("viewDuplicate").onclick = () => {
+  let name = viewEditing + " copy";
+  for (let n = 2; views.some((v) => v.name === name); n++) name = `${viewEditing} copy ${n}`;
+  viewEditing = null;
+  $("viewHead").textContent = "New view";
+  $("viewDelete").hidden = $("viewDuplicate").hidden = true;
+  $("viewName").value = name; $("viewError").textContent = "";
+  $("viewName").focus(); $("viewName").select();
+};
+$("viewDelete").onclick = async () => {
+  if (!confirm(`Delete the view ${viewEditing}? Nothing changes on GitHub.`)) return;
+  try {
+    setTree((await api("/api/views/delete", { name: viewEditing })).views);
+    $("viewDialog").close();
+    if (source === viewEditing) setSource(null); else renderSources();
+    toast("Deleted " + viewEditing, "trash");
+  } catch (err) { $("viewError").textContent = err.message; }
+};
+
+const setTree = (t) => { tree = t; views = flatten(t); };
+async function loadViews() {
+  if (!gh) { setTree([]); renderSources(); return; }
+  try { setTree((await api("/api/views", {})).views); } catch (e) { toast(e.message, "views"); }
+  renderSources();
+}
+
+// --- folders of views ---
+let folderEditing = null;
+function openFolderDialog(name) {
+  folderEditing = name;
+  $("folderHead").textContent = name === null ? "New folder" : "Edit folder";
+  $("folderName").value = name || "";
+  $("folderError").textContent = "";
+  $("folderDelete").hidden = name === null;
+  $("folderDialog").showModal(); $("folderName").focus();
+}
+function toggleFolder(name) {
+  openFolders.has(name) ? openFolders.delete(name) : openFolders.add(name);
+  try { localStorage.setItem("iss-folders", JSON.stringify([...openFolders])); } catch (e) {}
+  renderSources();
+}
+$("folderName").oninput = () => { $("folderError").textContent = ""; };
+$("folderForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $("folderName").value.trim();
+  try {
+    setTree((await api("/api/folders/save", { old: folderEditing, name })).views);
+    // A new folder opens, and a renamed one stays as open as it was
+    if (folderEditing === null || openFolders.delete(folderEditing)) openFolders.add(name);
+    try { localStorage.setItem("iss-folders", JSON.stringify([...openFolders])); } catch (err) {}
+    $("folderDialog").close(); renderSources();
+    toast("Saved " + name, "folder");
+  } catch (err) { $("folderError").textContent = err.message; }
+};
+$("folderDelete").onclick = async () => {
+  if (!confirm(`Delete the folder ${folderEditing}? Its views stay, where the folder was.`)) return;
+  try {
+    setTree((await api("/api/folders/delete", { name: folderEditing })).views);
+    $("folderDialog").close(); renderSources();
+    toast("Deleted " + folderEditing, "trash");
+  } catch (err) { $("folderError").textContent = err.message; }
+};
+
+async function stopGithub() {
+  try { gh = (await api("/api/setup/views", { on: false })).github; } catch (e) { return toast(e.message, "views"); }
+  if (source !== null) setSource(null);
+  setTree([]); run = null; renderSources();
+  toast("GitHub views are off, views.json stays", "views");
+}
+
+// #view/<name>/<owner>/<repo>/<number> for a view, #<folder> for one of your issues
+function route() {
+  const raw = location.hash.slice(1);
+  // A view's link while views are off opens your issues instead
+  if (raw.startsWith("view/") && !gh) { history.replaceState(null, "", location.pathname); return select(null); }
+  if (raw.startsWith("view/")) {
+    const [, name, ...ref] = raw.split("/");
+    const view = decodeURIComponent(name), want = ref.join("/") || null;
+    if (!views.some((v) => v.name === view)) return setSource(null);
+    if (view !== source) return setSource(view, want);
+    const i = want && ghItems().find((x) => ghRef(x) === want);
+    if (!want) selectGh(null); else if (i && i.id !== ghCurrent) selectGh(i.id);
+    return;
+  }
+  if (source !== null) setSource(null);
+  const n = decodeURIComponent(raw);
+  if (n !== (current || "")) select(n || null);
+}
+
 // --- wiring ---
 $("searchIcon").outerHTML = icon("search");
 $("palIcon").outerHTML = icon("search");
+$("pickIcon").outerHTML = icon("check");
 $("refresh").innerHTML = icon("refresh");
 $("new").innerHTML = icon("plus");
-$("refresh").onclick = () => load(true);
+$("refresh").onclick = () => source !== null ? runView({ fresh: true }) : load(true);
 $("new").onclick = openNew;
-$("search").oninput = renderList;
-$("search").onkeydown = (e) => {
-  if (e.key === "Enter") { const first = document.querySelector(".row"); if (first) { select(first.dataset.name); $("search").blur(); } }
-  if (e.key === "Escape") { $("search").value = ""; renderList(); $("search").blur(); }
+// In a view, what you type is added to its searches on GitHub rather than filtering what's loaded
+$("search").oninput = () => {
+  if (source === null) return renderList();
+  clearTimeout(extraTimer); extraTimer = setTimeout(() => runView(), 450);
 };
+const pickRow = (r) => r.dataset.id ? selectGh(r.dataset.id, { scroll: false }) : select(r.dataset.name, { scroll: false });
+$("search").onkeydown = (e) => {
+  if (e.key === "Enter") { const first = document.querySelector(".row"); if (first) { pickRow(first); $("search").blur(); } }
+  if (e.key === "Escape") {
+    const had = $("search").value; $("search").value = ""; $("search").blur();
+    if (source === null) renderList(); else if (had) { clearTimeout(extraTimer); runView(); }
+  }
+};
+// The tab row scrolls sideways without a scrollbar, so the mouse wheel scrolls it sideways too.
+// Each notch moves a target the row glides to, rather than jumping a whole notch at once.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+for (const row of [$("tabs")]) {
+  let target = null, frame = 0;
+  const stop = () => { cancelAnimationFrame(frame); frame = 0; target = null; };
+  const glide = () => {
+    const gap = target - row.scrollLeft, before = row.scrollLeft;
+    // At least a pixel a frame, so it never stalls just short of the target
+    row.scrollLeft += Math.sign(gap) * Math.max(1, Math.abs(gap) * 0.2);
+    if (Math.abs(gap) <= 1 || row.scrollLeft === before) { row.scrollLeft = target; stop(); return; }
+    frame = requestAnimationFrame(glide);
+  };
+  row.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || row.scrollWidth <= row.clientWidth) { stop(); return; }
+    e.preventDefault();
+    const max = row.scrollWidth - row.clientWidth, by = e.deltaY * (e.deltaMode === 1 ? 16 : 1);  // Firefox counts in lines
+    target = Math.max(0, Math.min(max, (target ?? row.scrollLeft) + by));
+    if (still.matches) { row.scrollLeft = target; stop(); }
+    else if (!frame) frame = requestAnimationFrame(glide);
+  }, { passive: false });
+}
 $("tabs").onclick = (e) => { const t = e.target.closest(".tab"); if (t) { filter = t.dataset.f; renderList(); } };
-$("list").onclick = (e) => { const r = e.target.closest(".row"); if (r) select(r.dataset.name, { scroll: false }); };
-window.addEventListener("hashchange", () => { const n = decodeURIComponent(location.hash.slice(1)); if (n !== (current || "")) select(n || null); });
+$("list").onclick = (e) => {
+  const more = e.target.closest("[data-more]");
+  if (more) return loadMore(+more.dataset.more);
+  const r = e.target.closest(".row"); if (r) pickRow(r);
+};
+window.addEventListener("hashchange", route);
 window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
 
 document.addEventListener("keydown", (e) => {
@@ -972,22 +1806,49 @@ document.addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]") || document.body.classList.contains("setting-up")) return;
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "Escape") {
-    if (!typing && current && !editing && matchMedia("(max-width: 860px)").matches) select(null);
+    if (!typing && matchMedia("(max-width: 860px)").matches) {
+      if (source !== null && ghCurrent) selectGh(null);
+      else if (current && !editing) select(null);
+    }
     return;
   }
-  if (typing || mod || e.altKey) return;
+  if (typing || mod || e.altKey || $("tree").contains(document.activeElement)) return;  // the tree has its own keys
   const rows = [...document.querySelectorAll(".row")].map((r) => r.dataset.name);
   const at = rows.indexOf(current);
-  if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); if (rows.length) select(rows[at < 0 ? 0 : Math.min(at + 1, rows.length - 1)]); }
+  if (source !== null && /^(j|k|ArrowDown|ArrowUp)$/.test(e.key)) { e.preventDefault(); stepGh(/^(j|ArrowDown)$/.test(e.key) ? 1 : -1); }
+  else if (source !== null && /^[1-9]$/.test(e.key)) { e.preventDefault(); openPicker(+e.key - 1); }
+  else if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); if (rows.length) select(rows[at < 0 ? 0 : Math.min(at + 1, rows.length - 1)]); }
   else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); if (rows.length) select(rows[at < 0 ? 0 : Math.max(at - 1, 0)]); }
   else if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+  else if (e.key === "v" && gh) { e.preventDefault(); openTree(); }
   else if (e.key === "e") { e.preventDefault(); startEdit(); }
-  else if (e.key === "o") { const i = issues.find((x) => x.name === current); if (i?.url) window.open(i.url, "_blank", "noreferrer"); }
+  else if (e.key === "o") {
+    const url = source !== null ? ghDetail?.item.url : issues.find((x) => x.name === current)?.url;
+    if (url) window.open(url, "_blank", "noreferrer");
+  }
   else if (e.key === "n") { e.preventDefault(); openNew(); }
   else if (e.key === "l") { e.preventDefault(); openLink(); }
 });
 
 $("main").addEventListener("click", (e) => { if (e.target.closest("#emptyNew")) openNew(); });
+
+// --- reload when iss changes: the page when iss.html does, all of it when tools/iss restarts itself ---
+let version = null;
+async function checkVersion() {
+  if (document.hidden) return;
+  let r;
+  try { r = await fetch("/api/version", { headers: { "X-Iss-Token": TOKEN } }); } catch (e) { return; }  // restarting
+  // A restarted server has a new token, so it turns this page's away
+  const v = r.status === 403 ? "restarted" : r.ok ? (await r.json().catch(() => ({}))).version : version;
+  if (version === null && v !== "restarted") { version = v; return; }
+  if (v === version) return;
+  // Never throw away what's being typed: wait until it's saved, or the dialog's closed
+  if (dirty || document.querySelector("dialog[open]") || document.body.classList.contains("setting-up")) return;
+  location.reload();
+}
+setInterval(checkVersion, 1500);
+document.addEventListener("visibilitychange", checkVersion);
+checkVersion();
 
 // --- first run: pick the folder, then optionally put it on GitHub ---
 let rootPath = null;
@@ -1031,8 +1892,33 @@ function setupFolder(changing) {
   (changing ? $("existingPath") : $("newPath")).focus();
 }
 
+// Opt-in, so iss stays tracker neutral for anyone who doesn't keep their own repos in it
+async function setupViews(done) {
+  let info = { gh: false };
+  try { info = await api("/api/setup/sync"); } catch (e) {}
+  document.body.classList.add("setting-up");
+  $("setup").innerHTML = `<form class="dlg" id="viewsForm">
+    <span class="mark">${icon("views")}</span>
+    <h1>Manage your GitHub repos too?</h1>
+    <p>Adds views over the issues and PRs in your own repos, each one a search you write, run live on GitHub. Nothing is fetched until you make one. You can change this from the command palette.</p>
+    ${info.gh ? "" : `<p class="warn">Needs the GitHub CLI. Install gh and run gh auth login, then turn this on from the command palette.</p>`}
+    <div class="actions"><button class="btn" type="button" id="viewsNo">No thanks</button><button class="btn primary"${info.gh ? "" : " disabled"}>Yes</button></div>
+  </form>`;
+  const answer = async (on) => {
+    try { gh = (await api("/api/setup/views", { on })).github; } catch (e) { gh = false; toast(e.message, "views"); }
+    document.body.classList.remove("setting-up");
+    await loadViews();
+    renderList();
+    done();
+  };
+  $("viewsNo").onclick = () => answer(false);
+  $("viewsForm").onsubmit = (e) => { e.preventDefault(); answer(true); };
+  $("setup").querySelector(info.gh ? ".btn.primary" : "#viewsNo").focus();
+}
+
 async function setupSync(changing, moved) {
   const finish = async () => {
+    if (gh === null) return setupViews(finish);
     document.body.classList.remove("setting-up");
     statusOf = {}; current = null; detail = null;
     await load(false); select(null);
@@ -1063,10 +1949,19 @@ async function setupSync(changing, moved) {
   (info.gh && !info.remote ? $("repoName") : $("setup").querySelector(".btn.primary, #syncSkip"))?.focus();
 }
 
+async function start() {
+  await load(false);
+  await loadViews();
+  route();
+}
+
 api("/api/config").then((cfg) => {
   rootPath = cfg.root;
+  gh = cfg.github ?? null;
   if (!rootPath) return setupFolder(false);
-  load(false).then(() => select(decodeURIComponent(location.hash.slice(1)) || null));
+  // Asked once, also of anyone who set iss up before views existed
+  if (gh === null) return setupViews(start);
+  start();
 });
 </script>
 </body>

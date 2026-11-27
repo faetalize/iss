@@ -20,15 +20,25 @@ Each issue is NAME/README.md, starting with:
 
 The first url sets the issue's status; the others show with their own.
 
-The first run asks where your issues live and remembers it in .config.json
-next to this tool, which git ignores. Statuses aren't stored: the page asks
-every tracker at once and fills each one in as it answers.
+The first run asks where your issues live and remembers it in .issues-path
+next to this tool, one line that git ignores. Everything else iss keeps is in
+.iss/ in your issues repo, so it syncs with your issues. Statuses aren't
+stored: the page asks every tracker at once and fills each one in as it answers.
+
+It also asks whether to manage your own GitHub repos. If so, the page shows
+views: saved GitHub searches, kept in .iss/views.json and run live through gh
+each time one opens, with triage edits for an issue's status, type, single
+select fields, milestone and labels.
+
+The server restarts itself when this file changes, and the page reloads
+itself when iss.html changes or the server restarts, unless it holds unsaved text.
 
 The page can edit and delete files, so the server only listens on
 127.0.0.1, only answers requests addressed to it there, and every API call
 must carry a token that's new each run.
 """
 
+import hashlib
 import html
 import http.server
 import json
@@ -40,6 +50,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -48,10 +59,18 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 PAGE = Path(__file__).resolve().parent / "iss.html"
-# Inside this clone and ignored by git, so nothing is written outside it or your issues
-CONFIG = Path(__file__).resolve().parent.parent / ".config.json"
+# Where your issues live, the one thing iss can't keep in them: one line, inside this
+# clone and ignored by git, so nothing is written outside it or your issues
+POINTER = Path(__file__).resolve().parent.parent / ".issues-path"
+OLD_CONFIG = POINTER.with_name(".config.json")  # where earlier versions kept it, moved on the first run
+SETTINGS = ".iss/settings.json"  # iss's own settings, in your issues repo so they sync with it
 ROOT = None  # your issues repo, once setup has picked it
 PORT = 8765
+# Set when iss restarts itself after tools/iss changed: the port to keep, and no new browser tab
+RESTART = "ISS_RESTART_PORT"
+# and the page's token, so a page holding unsaved text can still save after the restart
+RESTART_TOKEN = "ISS_RESTART_TOKEN"
+STARTED = str(time.time_ns())  # part of the version the page watches, so a restart reloads it
 TEMPLATE = "---\nurl:{url}\n---\n\n# {title}\n"
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)+")
 URL = re.compile(r"https?://\S+")
@@ -352,11 +371,46 @@ def tilde(path):
     return "~/" + str(path.relative_to(Path.home())) if path.is_relative_to(Path.home()) else str(path)
 
 
-def load_config():
+def read_settings(root=None):
     try:
-        return Path(json.loads(CONFIG.read_text())["root"])
-    except (OSError, ValueError, KeyError, TypeError):
+        data = json.loads(((root or ROOT) / SETTINGS).read_text())
+    except (OSError, ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_settings(root=None, **changes):
+    """Change some of iss's settings in your issues repo and keep the rest."""
+    path = (root or ROOT) / SETTINGS
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({**read_settings(root), **changes}, indent=1) + "\n")
+
+
+def move_old_config():
+    """Earlier versions kept the path and the GitHub setting together in .config.json here."""
+    if POINTER.exists() or not OLD_CONFIG.exists():
+        return
+    try:
+        data = json.loads(OLD_CONFIG.read_text())
+    except (OSError, ValueError):
+        return
+    root = data.get("root") if isinstance(data, dict) else None
+    if not isinstance(root, str):
+        return
+    POINTER.write_text(root + "\n")
+    # What your issues repo already says wins, like a setting synced from another machine
+    if isinstance(data.get("github"), bool) and Path(root).is_dir() and "github" not in read_settings(Path(root)):
+        write_settings(Path(root), github=data["github"])
+    OLD_CONFIG.unlink()
+
+
+def load_config():
+    move_old_config()
+    try:
+        root = POINTER.read_text().strip()
+    except OSError:
         return None
+    return Path(root) if root else None
 
 
 def count_issues(folder):
@@ -385,7 +439,7 @@ def choose_folder(mode, raw):
         path.mkdir(parents=True, exist_ok=True)
         if not (path / ".git").exists():
             subprocess.run(["git", "init", "-q"], cwd=path, check=True, capture_output=True)
-        CONFIG.write_text(json.dumps({"root": str(path)}, indent=1) + "\n")
+        POINTER.write_text(str(path) + "\n")
     except (OSError, subprocess.CalledProcessError) as e:
         raise IssError(f"Couldn't create the folder: {getattr(e, 'strerror', None) or e}")
     ROOT = path
@@ -557,19 +611,768 @@ def unlink(name, url):
     set_urls(name, [u for u in urls if u != url])
 
 
+# --- your own GitHub repos: views, each a saved search run live ---
+#
+# Nothing is cached: opening a view asks GitHub's search, a page at a time, the
+# way GitHub's own lists work. Issue fields, issue statuses and ISSUE_ADVANCED
+# search are GitHub previews, so the queries that read them are all in this
+# section, and the qualifiers in your views stay yours to fix if GitHub renames one.
+
+VIEWS = ".iss/views.json"  # in your issues repo, so views sync and version with your issues
+# A search without one of these runs across all of GitHub
+SCOPE = re.compile(r"(?:^|[\s(])(repo|user|owner|org):(\S+)")
+FIELD_REF = re.compile(r"field\.([\w-]+)", re.I)
+TOKEN_RE = re.compile(r'(?:[^\s"]+|"[^"]*")+')
+# GitHub's own orders, the last step of every view's order; reactions isn't one,
+# since search ignores its direction
+ORDERS = ("created-desc", "created-asc", "updated-desc", "updated-asc", "comments-desc", "comments-asc")
+MAX_SEARCHES = 120  # each one counted when a view opens: lines x group values x sort values
+COUNT_BATCH = 40    # searches counted per request
+PAGE_SIZE = 25
+
+ISSUE_ITEM = """
+fragment IssueItem on Issue {
+  __typename id number title url state createdAt updatedAt comments { totalCount }
+  repository { nameWithOwner } author { login }
+  issueType { id name } status { id name category { key } } milestone { id title }
+  issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue {
+    name color optionId field { ... on IssueFieldSingleSelect { id name } } } } }
+  closedByPullRequestsReferences(first: 5) { nodes { number url isDraft state repository { nameWithOwner } } }
+  labels(first: 20) { nodes { id name color } }
+  parent { number url repository { nameWithOwner } } subIssuesSummary { total completed }
+  blockedBy(first: 10) { nodes { number url state repository { nameWithOwner } } }
+  blocking(first: 10) { nodes { number url state repository { nameWithOwner } } }
+  viewerCanSetFields viewerCanSetStatus viewerCanSetMilestone viewerCanType viewerCanLabel
+}
+"""
+PULL_ITEM = """
+fragment PullItem on PullRequest {
+  __typename id number title url state isDraft createdAt updatedAt comments { totalCount }
+  repository { nameWithOwner } author { login } milestone { id title }
+  closingIssuesReferences(first: 5) { nodes { number url state repository { nameWithOwner } } }
+  labels(first: 20) { nodes { id name color } }
+  viewerCanUpdate viewerCanLabel
+}
+"""
+ITEM = ISSUE_ITEM + PULL_ITEM
+SEARCH = ITEM + """
+fragment Page on SearchResultItemConnection {
+  issueCount pageInfo { endCursor hasNextPage } nodes { ...IssueItem ...PullItem }
+}
+"""
+# Fields, types and statuses are account wide, but GitHub only lists them through a repo
+DEFS = """
+fragment Defs on Repository {
+  issueFields(first: 50) { nodes { __typename ... on IssueFieldCommon { name }
+    ... on IssueFieldSingleSelect { id options { id name color priority } } } }
+  issueTypes(first: 50) { nodes { id name } }
+  planningStatuses(first: 50) { nodes { id name category { key state } } }
+}
+"""
+
+
+def github_on():
+    return read_settings().get("github") is True
+
+
+def graphql(query, **variables):
+    """Run a query through gh; any error comes back as an IssError with GitHub's message."""
+    try:
+        done = subprocess.run(["gh", "api", "graphql", "--input", "-"], capture_output=True, text=True, timeout=30,
+                              input=json.dumps({"query": query, "variables": variables}))
+    except FileNotFoundError:
+        raise IssError("this needs the GitHub CLI, gh")
+    except subprocess.TimeoutExpired:
+        raise IssError("GitHub took too long to answer")
+    try:
+        reply = json.loads(done.stdout)
+    except ValueError:
+        raise IssError((done.stderr.strip().splitlines() or ["gh failed"])[-1])
+    if reply.get("errors") or not reply.get("data"):
+        raise IssError((reply.get("errors") or [{}])[0].get("message") or "GitHub refused the query")
+    return reply["data"]
+
+
+def field_key(name):
+    """How search writes a field: Priority is field.priority, Start date is field.start-date."""
+    return name.lower().replace(" ", "-")
+
+
+def owners_of(queries):
+    """{account: a scope to list its definitions through} for every account the searches cover."""
+    out = {}
+    for query in queries:
+        for kind, value in SCOPE.findall(query):
+            value = value.strip('"()')
+            out.setdefault(value.split("/")[0].lower(), value)
+    return out
+
+
+def definitions(queries, fresh=False):
+    """The fields, types and statuses issues can have where the view searches, merged across the
+    accounts it covers by name, which is what search matches them by; byOwner keeps each account's
+    own, with the ids its issues need for triage edits."""
+    owners = owners_of(queries)
+    if not owners:
+        raise IssError("add repo:, user:, owner: or org: to the search")
+    each = {owner: definitions_at(scope, fresh) for owner, scope in owners.items()}
+    merged = {"fields": [], "types": [], "statuses": []}
+    for defs in each.values():
+        for f in defs["fields"]:
+            have = next((m for m in merged["fields"] if m["key"] == f["key"]), None)
+            if not have:
+                merged["fields"].append({**f, "options": None if f["options"] is None else list(f["options"])})
+            elif have["options"] is not None and f["options"] is not None:
+                have["options"] += [o for o in f["options"] if o["name"] not in {x["name"] for x in have["options"]}]
+        for what in ("types", "statuses"):
+            merged[what] += [d for d in defs[what] if d["name"] not in {x["name"] for x in merged[what]}]
+    return {**merged, "byOwner": each}
+
+
+_defs = {}
+
+
+def definitions_at(scope, fresh=False):
+    """The definitions one account has, listed through the repo or account a search names."""
+    if fresh or scope not in _defs:
+        if "/" in scope:
+            owner, name = scope.split("/", 1)
+            repo = graphql(DEFS + "query($o: String!, $n: String!) { repository(owner: $o, name: $n) { ...Defs } }",
+                           o=owner, n=name)["repository"]
+        else:
+            account = graphql(DEFS + """query($l: String!) { repositoryOwner(login: $l) {
+                repositories(first: 1, orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { ...Defs } } } }""",
+                              l=scope)["repositoryOwner"]
+            repo = account and next(iter(account["repositories"]["nodes"]), None)
+        if not repo:
+            raise IssError(f"can't find any repo for {scope} on GitHub")
+        nodes = lambda key: (repo.get(key) or {}).get("nodes") or []
+        _defs[scope] = {
+            # options stays None for fields that aren't a single select, like dates
+            "fields": [{"name": f["name"], "key": field_key(f["name"]), "id": f.get("id"),
+                        "options": None if "options" not in f else [
+                            {"id": o["id"], "name": o["name"], "color": o["color"]}
+                            for o in sorted(f["options"], key=lambda o: (o["priority"] is None, o["priority"] or 0))]}
+                       for f in nodes("issueFields") if f.get("name")],
+            "types": [{"id": t["id"], "name": t["name"]} for t in nodes("issueTypes")],
+            "statuses": [{"id": s["id"], "name": s["name"], "category": s["category"]["key"],
+                          "closed": s["category"]["state"] == "CLOSED"} for s in nodes("planningStatuses")],
+        }
+    return _defs[scope]
+
+
+def is_view(entry):
+    return (isinstance(entry, dict) and isinstance(entry.get("name"), str) and bool(entry["name"])
+            and isinstance(entry.get("queries"), list) and all(isinstance(q, str) for q in entry["queries"]))
+
+
+def is_folder(entry):
+    return (isinstance(entry, dict) and isinstance(entry.get("name"), str) and bool(entry["name"])
+            and isinstance(entry.get("views"), list))
+
+
+def tree(strict=False):
+    """views.json as it's shown: views, and folders of views ({name, views}), in their order.
+
+    Anything else in it is left out of what's shown, and with strict, refused: everything that
+    changes views writes the whole file back, and would lose what it didn't understand."""
+    try:
+        data = json.loads((ROOT / VIEWS).read_text())
+    except FileNotFoundError:
+        return []
+    except ValueError as e:
+        raise IssError(f"{VIEWS} isn't valid JSON: {e}")
+    out, odd = [], []
+    if not isinstance(data, list):
+        odd.append("its top level isn't a list")
+        data = []
+    for n, entry in enumerate(data):
+        if is_folder(entry):
+            views = [v for v in entry["views"] if is_view(v)]
+            odd += [f"{entry['name']}, view {k + 1}" for k, v in enumerate(entry["views"]) if not is_view(v)]
+            out.append({**entry, "views": views})
+        elif is_view(entry):
+            out.append(entry)
+        else:
+            odd.append(f"entry {n + 1}")
+    if strict and odd:
+        raise IssError(f"{VIEWS} has something iss doesn't understand ({'; '.join(odd)}), so it isn't rewritten: "
+                       "fix it by hand first")
+    return out
+
+
+def write_tree(entries):
+    """The whole file at once, so a crash or a restart halfway leaves the old one, not half of it."""
+    path = ROOT / VIEWS
+    path.parent.mkdir(exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
+    os.replace(temp, path)
+    return entries
+
+
+def views():
+    """Every view, in folders or not; their names are unique, so a view's link is just its name."""
+    return [v for entry in tree() for v in (entry["views"] if "views" in entry else [entry])]
+
+
+def place(entries, name):
+    """(the list a view is in, its index), or (None, None)."""
+    for holder in [entries] + [e["views"] for e in entries if "views" in e]:
+        for n, entry in enumerate(holder):
+            if is_view(entry) and entry["name"] == name:
+                return holder, n
+    return None, None
+
+
+def folder_named(entries, name):
+    folder = next((e for e in entries if "views" in e and e["name"] == name), None)
+    if not folder:
+        raise IssError(f"there's no folder called {name}")
+    return folder
+
+
+def save_folder(old, name):
+    """Make a folder, or rename the one called old."""
+    name = str(name or "").strip()
+    if not name:
+        raise IssError("give the folder a name")
+    entries = tree(strict=True)
+    if name != old and any("views" in e and e["name"] == name for e in entries):
+        raise IssError(f"there's already a folder called {name}")
+    if old:
+        folder_named(entries, old)["name"] = name
+    else:
+        entries.append({"name": name, "views": []})
+    return write_tree(entries)
+
+
+def delete_folder(name):
+    """Delete a folder; its views stay, where the folder was."""
+    entries = tree(strict=True)
+    at = entries.index(folder_named(entries, name))
+    entries[at:at + 1] = entries[at]["views"]
+    return write_tree(entries)
+
+
+def view_named(name):
+    view = next((v for v in views() if v["name"] == name), None)
+    if not view:
+        raise IssError(f"there's no view called {name}")
+    return view
+
+
+def quote(value):
+    return value if re.fullmatch(r'[^\s",]+', value) else '"' + value.replace('"', "") + '"'
+
+
+def branches(query):
+    """The parts of a search GitHub ORs together: an OR outside brackets splits the whole line."""
+    out, depth = [[]], 0
+    for token in TOKEN_RE.findall(query):
+        if token == "OR" and depth == 0:
+            out.append([])
+            continue
+        out[-1].append(token)
+        bare = re.sub(r'"[^"]*"', "", token)
+        depth = max(depth + bare.count("(") - bare.count(")"), 0)
+    return [" ".join(b) for b in out]
+
+
+def check_scope(query):
+    """Refuse a search that would run across all of GitHub, including one OR branch of it."""
+    parts = branches(query)
+    if len(parts) > 1 and not all(SCOPE.search(b) for b in parts):
+        raise IssError(f"each side of an OR needs its own repo:, user:, owner: or org:, or it searches all of GitHub: {query}")
+    if not SCOPE.search(query):
+        raise IssError(f"add repo:, user:, owner: or org: to {query}, or it searches all of GitHub")
+
+
+def narrow(query, terms):
+    """Add terms to a search; with an OR outside brackets, to each side, since AND binds tighter."""
+    terms = terms.strip()
+    return " OR ".join(f"{b} {terms}".strip() for b in branches(query)) if terms else query
+
+
+# GitHub ORs is:issue with is:pr (and their type:issue, type:pr spellings) instead of ANDing them
+KIND = {"is:issue": "issue", "type:issue": "issue", "is:pr": "pr", "type:pr": "pr"}
+
+
+def kind_of(branch):
+    kinds = {KIND[t.lower()] for t in TOKEN_RE.findall(branch) if t.lower() in KIND}
+    return kinds.pop() if len(kinds) == 1 else None
+
+
+def with_kind(query, kind):
+    """Only the issues, or only the PRs, a search finds. A side of it that already picks one is
+    kept or dropped as it is, and only a side that picks neither gets -is:pr or -is:issue added."""
+    kept = []
+    for branch in branches(query):
+        has = kind_of(branch)
+        if has is None:
+            kept.append(f"{branch} {'-is:pr' if kind == 'issue' else '-is:issue'}")
+        elif has == kind:
+            kept.append(branch)
+    return " OR ".join(kept) or None
+
+
+def picks(query, key):
+    """The first term in a search that picks or rules out a value of key, like field.priority:High
+    or -field.priority:Low; no: and has: are fine, since they combine with a value as expected."""
+    prefix = {"type": "type:", "status": "status:", "milestone": "milestone:"}.get(key, key + ":")
+    for token in TOKEN_RE.findall(query):
+        bare = token.lower().lstrip("-")
+        if bare.startswith(prefix) and bare not in KIND:
+            return token
+    return None
+
+
+def repos_in(queries):
+    """Every repo the searches name, or None when one of them covers a whole account."""
+    found = []
+    for query in queries:
+        for branch in branches(query):
+            named = [value.strip('"') for kind, value in SCOPE.findall(branch) if kind == "repo"]
+            if not named:
+                return None
+            found += named
+    return list(dict.fromkeys(found))
+
+
+_milestones = {}
+
+
+def milestones(queries, fresh=False):
+    """Every milestone title where the view searches: open ones first, each by due date."""
+    repos = repos_in(queries)
+    cache = tuple(repos) if repos else tuple(sorted(owners_of(queries)))
+    if fresh or cache not in _milestones:
+        found = repo_milestones(repos or [r for owner in cache for r in account_repos(owner)])
+        found.sort(key=lambda m: (m["state"] != "OPEN", m["dueOn"] is None, m["dueOn"] or "", m["title"].lower()))
+        _milestones[cache] = list(dict.fromkeys(m["title"] for m in found))
+    return _milestones[cache]
+
+
+def account_repos(owner):
+    """Every repo of an account, a hundred at a time."""
+    found, after = [], None
+    while True:
+        page = graphql("""query($l: String!, $after: String) { repositoryOwner(login: $l) {
+            repositories(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { nameWithOwner } } } }""",
+                       l=owner, after=after)["repositoryOwner"]
+        if not page:
+            return found
+        found += [r["nameWithOwner"] for r in page["repositories"]["nodes"]]
+        if not page["repositories"]["pageInfo"]["hasNextPage"]:
+            return found
+        after = page["repositories"]["pageInfo"]["endCursor"]
+
+
+def repo_milestones(repos):
+    """Every milestone of these repos: twenty repos a request, then the rest of any with more than a hundred."""
+    fields = "milestones(first: 100, after: $after, states: [OPEN, CLOSED]) { pageInfo { hasNextPage endCursor } nodes { title state dueOn } }"
+    found = []
+    for at in range(0, len(repos), 20):
+        batch = repos[at:at + 20]
+        data = graphql("query($after: String) {" + " ".join(
+            f"r{n}: repository(owner: {json.dumps(r.split('/')[0])}, name: {json.dumps(r.split('/', 1)[-1])}) {{ {fields} }}"
+            for n, r in enumerate(batch)) + "}", after=None)
+        for n, repo in enumerate(batch):
+            page = (data.get(f"r{n}") or {}).get("milestones")
+            while page:
+                found += page["nodes"]
+                if not page["pageInfo"]["hasNextPage"]:
+                    break
+                more = graphql(f"query($o: String!, $n: String!, $after: String) {{ repository(owner: $o, name: $n) {{ {fields} }} }}",
+                               o=repo.split("/")[0], n=repo.split("/", 1)[-1], after=page["pageInfo"]["endCursor"])
+                page = (more.get("repository") or {}).get("milestones")
+    return found
+
+
+def keys(queries, defs):
+    """What a view can be grouped or sorted by: [(key, label)]. Each one has a fixed list of
+    values, and an issue has one of them or none, so walking a search per value covers it all.
+    Labels and assignees aren't here: an issue can have several, and would show up in several places."""
+    out = [("field." + f["key"], f["name"]) for f in defs["fields"] if f["options"] is not None]
+    out += [("type", "Type")] if defs["types"] else []
+    out += [("status", "Status")] if defs["statuses"] else []
+    out += [("milestone", "Milestone")]
+    out += [("repo", "Repository")] if repos_in(queries) else []
+    return out + [("kind", "Issue or PR"), ("state", "Open or closed")]
+
+
+def values(key, queries, defs, fresh=False):
+    """(label, qualifiers) for each value of key in its order, then for having none.
+
+    The qualifiers of one value are searched separately and shown together, like
+    issues without a status and PRs, which can't have one."""
+    if key.startswith("field."):
+        field = next((f for f in defs["fields"] if "field." + f["key"] == key and f["options"] is not None), None)
+        if not field:
+            raise IssError(f"there's no single select field called {key[6:]}")
+        return ([(o["name"], [f"{key}:{quote(o['name'])}"]) for o in field["options"]]
+                + [("No " + field["name"].lower(), [f"no:{key}"])])
+    if key == "type":
+        return [(t["name"], [f"type:{quote(t['name'])}"]) for t in defs["types"]] + [("No type", ["no:type"])]
+    if key == "status":
+        # On a PR, status: is the old qualifier for its checks' state, so statuses only ask about issues
+        return ([(st["name"], [f"kind:issue status:{quote(st['name'])}"]) for st in defs["statuses"]]
+                + [("No status", ["kind:issue no:status", "kind:pr"])])
+    if key == "milestone":
+        return [(m, [f"milestone:{quote(m)}"]) for m in milestones(queries, fresh)] + [("No milestone", ["no:milestone"])]
+    if key == "repo":
+        repos = repos_in(queries)
+        if not repos:
+            raise IssError("grouping or sorting by repository needs every search to name its repo:")
+        return [(r, [f"repo:{r}"]) for r in repos]
+    if key == "kind":
+        return [("Issues", ["kind:issue"]), ("Pull requests", ["kind:pr"])]
+    if key == "state":
+        return [("Open", ["is:open"]), ("Closed", ["is:closed"])]
+    raise IssError(f"iss can't group or sort by {key}")
+
+
+# iss's own term, since search can't tell an open issue's link from a closed one's: PRs that no open
+# issue carries. A PR an open issue closes is that issue's work, shown on its row, so it's left out.
+ANCHORED = "-linked:open-issue"
+
+
+def unanchored(query):
+    """(the search without iss's own term, whether it had it)."""
+    if not any(t.lower() == ANCHORED for t in TOKEN_RE.findall(query)):
+        return query, False
+    return " OR ".join(" ".join(t for t in TOKEN_RE.findall(b) if t.lower() != ANCHORED) for b in branches(query)), True
+
+
+def carried(item):
+    """A PR that an open issue closes, which that issue's row already shows."""
+    return item["kind"] == "pr" and any(link.get("state") == "open" for link in item["linked"])
+
+
+def layout(view, defs, extra="", fresh=False):
+    """The searches behind a view: [{label, segments: [{label, queries, loose}]}], where loose
+    marks the searches that leave out PRs an open issue carries (-linked:open-issue).
+
+    Search can't sort by a field, so a view's order is walked instead: one group
+    per value it groups by, inside it one segment per value it sorts by, each in
+    that value list's order, and inside each segment every line, sorted by GitHub
+    in the view's order so the lines merge. Shown one after another, that's the
+    whole result in order, and only what's looked at gets fetched."""
+    if re.search(r"(?:^|\s)sort:", extra):
+        raise IssError("the view's order is set in the view, not in the search")
+    order = view.get("order") if view.get("order") in ORDERS else ORDERS[0]
+    # What's typed in the filter box gets the same care as a saved search: iss's own term, is:issue
+    # and is:pr through with_kind, and no second value for what the view groups or sorts by
+    extra, extra_loose = unanchored(extra)
+    if len(branches(extra)) > 1:
+        raise IssError("put an OR in the view's searches, the filter can't take one")
+    words = TOKEN_RE.findall(extra)
+    kinds = {KIND[w.lower()] for w in words if w.lower() in KIND}
+    if len(kinds) > 1:
+        raise IssError("the filter can't ask for issues and PRs at once")
+    extra = " ".join(w for w in words if w.lower() not in KIND)
+    for key in (view.get("group"), view.get("sort")):
+        if key and key not in ("repo", "kind", "state") and (term := picks(extra, key)):
+            raise IssError(f"the view already groups or sorts by that, so the filter can't pick {term} too")
+    kind = kinds.pop() if kinds else None
+    lines = [(narrow(line, extra), loose or extra_loose) for q, loose in map(unanchored, view["queries"])
+             if (line := with_kind(q, kind) if kind else q)]
+    groups = values(view["group"], view["queries"], defs, fresh) if view.get("group") else [("", [""])]
+    sorts = values(view["sort"], view["queries"], defs, fresh) if view.get("sort") else [("", [""])]
+
+    def search(line, *terms):
+        # kind:issue and kind:pr go through with_kind, since GitHub ORs is:issue with is:pr
+        tokens = [t for term in terms for t in TOKEN_RE.findall(term)]
+        kinds = {t[5:] for t in tokens if t.startswith("kind:")}
+        if len(kinds) > 1:
+            return None  # an issue and a PR at once finds nothing
+        line = with_kind(line, kinds.pop()) if kinds else line
+        return line and narrow(line, " ".join(t for t in tokens if not t.startswith("kind:")) + f" sort:{order}")
+
+    def segment(slabel, gq, sq):
+        found = [(q, loose) for line, loose in lines for g in gq for s in sq if (q := search(line, g, s))]
+        return {"label": slabel, "queries": [q for q, _ in found], "loose": [loose for _, loose in found]}
+
+    return [{"label": glabel, "segments": [segment(slabel, gq, sq) for slabel, sq in sorts]} for glabel, gq in groups]
+
+
+def save_view(old, view, folder=None):
+    """Add a view, or replace the one called old, at the top or in a folder; returns them all."""
+    name = str(view.get("name") or "").strip()
+    queries = [q.strip() for q in view.get("queries") or [] if isinstance(q, str) and q.strip()]
+    group = str(view.get("group") or "").strip() or None
+    sort = str(view.get("sort") or "").strip() or None
+    order = view.get("order") if view.get("order") in ORDERS else ORDERS[0]
+    if not name:
+        raise IssError("give the view a name")
+    if not queries:
+        raise IssError("write at least one search")
+    for query in queries:
+        check_scope(query)
+        if re.search(r"(?:^|\s)sort:", query):
+            raise IssError("pick the order below instead of sort: in a search, so every line merges in the same order")
+    defs = definitions(queries, fresh=True)
+    # A field search with a typo finds nothing instead of failing, so catch it here
+    known = {f["key"] for f in defs["fields"]}
+    for query in queries:
+        for key in FIELD_REF.findall(query):
+            if key.lower() not in known:
+                raise IssError(f"there's no field called {key}, yours are {', '.join(sorted(known)) or 'none'}")
+    if group and group == sort:
+        raise IssError("grouping and sorting by the same thing does nothing, pick one")
+    known = dict(keys(queries, defs))
+    for key in (group, sort):
+        if key and key not in known:
+            raise IssError(f"iss can't group or sort by {key} here")
+        # Search keeps only the last of two values for the same thing, instead of both
+        for query in queries:
+            if key and key not in ("repo", "kind", "state") and (term := picks(query, key)):
+                raise IssError(f"{query} already picks {term}, so it can't be grouped or sorted by "
+                               f"{known[key].lower()} as well: drop it, or pick something else")
+    entry = {"name": name, "queries": queries, **({"group": group} if group else {}),
+             **({"sort": sort} if sort else {}), "order": order}
+    count = sum(len(seg["queries"]) for g in layout(entry, defs, fresh=True) for seg in g["segments"])
+    if count > MAX_SEARCHES:
+        raise IssError(f"that's {count} searches to count each time it opens, keep it to {MAX_SEARCHES}")
+    entries = tree(strict=True)
+    if name != old and any(v["name"] == name for v in views()):
+        raise IssError(f"there's already a view called {name}")
+    target = folder_named(entries, folder)["views"] if folder else entries
+    holder, at = place(entries, old) if old else (None, None)
+    if holder is not None:
+        # Whatever else the view had, like a key from a newer iss, stays
+        kept = {k: v for k, v in holder[at].items() if k not in ("group", "sort")}
+        entry = {**kept, **entry}
+    # Edited in place, unless it moves to another folder, where it goes last
+    if holder is target:
+        target[at] = entry
+    else:
+        if holder is not None:
+            holder.pop(at)
+        target.append(entry)
+    return write_tree(entries)
+
+
+def move_view(name, folder=None):
+    """Move a view into a folder, or to the top with none, without touching anything else about it."""
+    entries = tree(strict=True)
+    holder, at = place(entries, name)
+    if holder is None:
+        raise IssError(f"there's no view called {name}")
+    target = folder_named(entries, folder)["views"] if folder else entries
+    if holder is not target:
+        target.append(holder.pop(at))
+    return write_tree(entries)
+
+
+def delete_view(name):
+    entries = tree(strict=True)
+    holder, at = place(entries, name)
+    if holder is None:
+        raise IssError(f"there's no view called {name}")
+    holder.pop(at)
+    return write_tree(entries)
+
+
+def card(node):
+    """An issue or PR the way the page shows it."""
+    issue = node["__typename"] == "Issue"
+    ref = lambda n: {"repo": n["repository"]["nameWithOwner"], "number": n["number"], "url": n["url"]}
+    out = {
+        "id": node["id"], "kind": "issue" if issue else "pr", "repo": node["repository"]["nameWithOwner"],
+        "number": node["number"], "title": node["title"], "url": node["url"], "state": node["state"].lower(),
+        "draft": bool(node.get("isDraft")), "author": (node.get("author") or {}).get("login") or "ghost",
+        "milestone": node.get("milestone"),
+        "labels": node["labels"]["nodes"],
+        # What a view can sort by, to merge its lines in the same order GitHub returned each one
+        "created": node["createdAt"], "updated": node["updatedAt"], "comments": node["comments"]["totalCount"],
+    }
+    if not issue:
+        out["linked"] = [{**ref(n), "state": n["state"].lower()} for n in node["closingIssuesReferences"]["nodes"]]
+        out["can"] = {"milestone": node["viewerCanUpdate"], "labels": node["viewerCanLabel"]}
+        return out
+    status = node.get("status")
+    out["type"] = (node.get("issueType") or {}).get("name")
+    out["typeId"] = (node.get("issueType") or {}).get("id")
+    out["status"] = status and {"id": status["id"], "name": status["name"], "category": status["category"]["key"]}
+    out["fields"] = {v["field"]["name"]: {"field": v["field"]["id"], "option": v["optionId"],
+                                         "name": v["name"], "color": v["color"]}
+                     for v in node["issueFieldValues"]["nodes"] if v and v.get("field")}
+    # How it sits among other issues: its parent and sub-issue progress, and the open issues
+    # it waits on or holds up; a closed blocker doesn't block anymore
+    out["parent"] = node.get("parent") and ref(node["parent"])
+    out["subs"] = {"total": node["subIssuesSummary"]["total"], "done": node["subIssuesSummary"]["completed"]}
+    out["blockedBy"] = [ref(n) for n in node["blockedBy"]["nodes"] if n["state"] == "OPEN"]
+    out["blocking"] = [ref(n) for n in node["blocking"]["nodes"] if n["state"] == "OPEN"]
+    # Open ones first: they're the work in progress, merged ones are what fixed it
+    out["linked"] = sorted(({**ref(n), "draft": n["isDraft"], "state": n["state"].lower()}
+                            for n in node["closedByPullRequestsReferences"]["nodes"]), key=lambda l: l["state"] != "open")
+    out["can"] = {"fields": node["viewerCanSetFields"], "status": node["viewerCanSetStatus"],
+                  "milestone": node["viewerCanSetMilestone"], "type": node["viewerCanType"], "labels": node["viewerCanLabel"]}
+    return out
+
+
+def page(result, loose=False):
+    """A page of a search; fetched counts what GitHub returned, before leaving out carried PRs."""
+    items = [card(n) for n in result["nodes"] if n and n.get("id")]
+    return {"count": result["issueCount"], "items": [i for i in items if not (loose and carried(i))], "fetched": len(items),
+            "cursor": result["pageInfo"]["endCursor"], "more": result["pageInfo"]["hasNextPage"]}
+
+
+def run_view(name, extra="", fresh=False):
+    """How many each of the view's searches finds, in as few requests as it takes; the page
+    then asks for pages as it walks them."""
+    view = view_named(name)
+    defs = definitions(view["queries"], fresh)
+    found = layout(view, defs, extra, fresh=True)  # milestones change as you work, so they're asked every time
+    searches = [q for g in found for seg in g["segments"] for q in seg["queries"]]
+    if len(searches) > MAX_SEARCHES:
+        raise IssError(f"that's {len(searches)} searches, keep the view to {MAX_SEARCHES}")
+    for q in searches:
+        check_scope(q)
+    batches = [searches[n:n + COUNT_BATCH] for n in range(0, len(searches), COUNT_BATCH)]
+
+    def count(batch):
+        data = graphql("query(" + ", ".join(f"$q{n}: String!" for n in range(len(batch))) + ") {" + " ".join(
+            f"s{n}: search(type: ISSUE_ADVANCED, query: $q{n}, first: 0) {{ issueCount }}" for n in range(len(batch)))
+            + "}", **{f"q{n}": q for n, q in enumerate(batch)})
+        return [data[f"s{n}"]["issueCount"] for n in range(len(batch))]
+
+    with ThreadPoolExecutor(len(batches)) as pool:
+        counts = iter([c for batch in pool.map(count, batches) for c in batch])
+    return {"defs": {k: v for k, v in defs.items() if k != "byOwner"}, "defsByOwner": defs["byOwner"], "sig": signature(found),
+            "order": view.get("order") if view.get("order") in ORDERS else ORDERS[0],
+            "groups": [{"label": g["label"], "segments": [{"label": seg["label"], "counts": [next(counts) for _ in seg["queries"]],
+                                                           "loose": seg["loose"]} for seg in g["segments"]]} for g in found]}
+
+
+def signature(found):
+    """A short fingerprint of a view's searches, so a page asked for by position is asked of the same search."""
+    return hashlib.sha256(json.dumps([[seg["queries"], seg["loose"]] for g in found for seg in g["segments"]]).encode()).hexdigest()[:16]
+
+
+def pages_of(name, extra, wanted, sig=None):
+    """The next page of some of the view's searches, each named by [group, segment, search, cursor]."""
+    view = view_named(name)
+    found = layout(view, definitions(view["queries"]), extra)
+    if sig != signature(found):
+        raise IssError("the view has changed since it opened, refresh it")
+    queries = []
+    for want in wanted[:20] if isinstance(wanted, list) else []:
+        try:
+            g, seg, n, cursor = want
+            queries.append((found[g]["segments"][seg]["queries"][n], cursor, found[g]["segments"][seg]["loose"][n]))
+        except (ValueError, TypeError, IndexError, KeyError):
+            raise IssError("that search isn't in the view anymore, refresh it")
+    if not queries:
+        return {"pages": []}
+    for q, _, _ in queries:
+        check_scope(q)
+    data = graphql(SEARCH + "query(" + ", ".join(f"$q{n}: String!, $a{n}: String" for n in range(len(queries))) + ") {"
+                   + " ".join(f"s{n}: search(type: ISSUE_ADVANCED, query: $q{n}, first: {PAGE_SIZE}, after: $a{n}) {{ ...Page }}"
+                              for n in range(len(queries))) + "}",
+                   **{k: v for n, (q, cursor, _) in enumerate(queries) for k, v in ((f"q{n}", q), (f"a{n}", cursor))})
+    return {"pages": [page(data[f"s{n}"], loose) for n, (_, _, loose) in enumerate(queries)]}
+
+
+def gh_item(node_id):
+    """One issue or PR with its description, and the milestones and labels its repo has to pick from."""
+    milestones = ("milestones(first: 50, states: OPEN, orderBy: {field: DUE_DATE, direction: ASC}) { nodes { id title } } "
+                  "labels(first: 100, orderBy: {field: NAME, direction: ASC}) { nodes { id name color description } }")
+    node = graphql(ITEM + f"""query($id: ID!) {{ node(id: $id) {{
+        ... on Issue {{ ...IssueItem body repository {{ {milestones} }} }}
+        ... on PullRequest {{ ...PullItem body repository {{ {milestones} }} }} }} }}""", id=node_id)["node"]
+    if not node or not node.get("id"):
+        raise IssError("GitHub can't find that issue anymore")
+    return {"item": card(node), "body": node["body"], "milestones": node["repository"]["milestones"]["nodes"],
+            "labels": node["repository"]["labels"]["nodes"]}
+
+
+def gh_set(node_id, kind, what, value, field=None, on=True):
+    """The triage edits: milestone, status, type, or a single select field, where None clears it;
+    or one label, added or taken off with on."""
+    if what == "label" and value:
+        mutation = f"""mutation($id: ID!, $l: [ID!]!) {{ m: {"addLabelsToLabelable" if on else "removeLabelsFromLabelable"}(
+            input: {{labelableId: $id, labelIds: $l}}) {{ item: labelable {{ ... on Issue {{ ...IssueItem }} ... on PullRequest {{ ...PullItem }} }} }} }}"""
+        return {"item": card(graphql(ITEM + mutation, id=node_id, l=[value])["m"]["item"])}
+    if what == "milestone" and kind == "pr":
+        mutation = """mutation($id: ID!, $v: ID) { m: updatePullRequest(input: {pullRequestId: $id, milestoneId: $v}) {
+            item: pullRequest { ...PullItem } } }"""
+        variables = {"v": value}
+    elif what == "milestone":
+        mutation = "mutation($id: ID!, $v: ID) { m: updateIssue(input: {id: $id, milestoneId: $v}) { item: issue { ...IssueItem } } }"
+        variables = {"v": value}
+    elif what == "status" and kind == "issue" and value:
+        mutation = "mutation($id: ID!, $v: ID!) { m: setIssueStatus(input: {issueId: $id, statusId: $v}) { item: issue { ...IssueItem } } }"
+        variables = {"v": value}
+    elif what == "type" and kind == "issue":
+        mutation = "mutation($id: ID!, $v: ID) { m: updateIssueIssueType(input: {issueId: $id, issueTypeId: $v}) { item: issue { ...IssueItem } } }"
+        variables = {"v": value}
+    elif what == "field" and kind == "issue" and field:
+        mutation = """mutation($id: ID!, $f: [IssueFieldCreateOrUpdateInput!]!) {
+            m: setIssueFieldValue(input: {issueId: $id, issueFields: $f}) { item: issue { ...IssueItem } } }"""
+        variables = {"f": [{"fieldId": field, "singleSelectOptionId": value} if value else {"fieldId": field, "delete": True}]}
+    else:
+        raise IssError("iss only sets the milestone, status, type, fields and labels")
+    # Only the fragment the mutation uses: GraphQL refuses unused ones
+    fragment = ISSUE_ITEM if kind == "issue" else PULL_ITEM
+    return {"item": card(graphql(fragment + mutation, id=node_id, **variables)["m"]["item"])}
+
+
+def github_api(parts, data):
+    """The page's GitHub calls; None when the path isn't one of them."""
+    if parts == ["api", "setup", "views"]:
+        write_settings(github=bool(data.get("on")))
+        return {"github": github_on()}
+    if parts[:2] not in (["api", "gh"], ["api", "views"], ["api", "folders"]):
+        return None
+    if not github_on():
+        raise IssError("GitHub views are off, turn them on from the command palette")
+    if parts == ["api", "views"]:
+        return {"views": tree()}
+    if parts == ["api", "views", "save"]:
+        return {"views": save_view(data.get("old"), data.get("view") or {}, data.get("folder") or None)}
+    if parts == ["api", "views", "move"]:
+        return {"views": move_view(data.get("name", ""), data.get("folder") or None)}
+    if parts == ["api", "folders", "save"]:
+        return {"views": save_folder(data.get("old"), data.get("name"))}
+    if parts == ["api", "folders", "delete"]:
+        return {"views": delete_folder(data.get("name", ""))}
+    if parts == ["api", "views", "delete"]:
+        return {"views": delete_view(data.get("name", ""))}
+    if parts == ["api", "gh", "defs"]:
+        queries = [q for q in data.get("queries", []) if isinstance(q, str) and q.strip()]
+        return {**definitions(queries), "keys": keys(queries, definitions(queries))}
+    if parts == ["api", "gh", "run"]:
+        return run_view(data.get("name", ""), str(data.get("extra") or ""), bool(data.get("fresh")))
+    if parts == ["api", "gh", "pages"]:
+        return pages_of(data.get("name", ""), str(data.get("extra") or ""), data.get("want"), data.get("sig"))
+    if parts == ["api", "gh", "item"]:
+        return gh_item(str(data.get("id") or ""))
+    if parts == ["api", "gh", "set"]:
+        return gh_set(str(data.get("id") or ""), data.get("kind"), data.get("what"), data.get("value"), data.get("field"),
+                      data.get("on") is not False)
+    return None
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     token = ""
     port = PORT
+    # Requests that may write, counted so a restart waits for them instead of cutting one off
+    writes = 0
+    writing = threading.Condition()
 
     def log_message(self, format, *args):
         pass
 
-    def reply(self, code, body, kind="application/json"):
+    def reply(self, code, body, kind="application/json", headers=()):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -592,8 +1395,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parts = [urllib.parse.unquote(p) for p in url.path.strip("/").split("/")]
         if url.path == "/":
             if self.allowed(False):
-                self.reply(200, PAGE.read_text().replace("__TOKEN__", self.token).encode(),
-                           "text/html; charset=utf-8")
+                # Only the page's own script runs, by a nonce new on every load, so text from a tracker
+                # can't run script even if it got past the renderer; no other site can frame the page
+                nonce = secrets.token_urlsafe(16)
+                policy = (f"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
+                          "img-src 'self' https: data: blob:; media-src 'self'; object-src 'none'; base-uri 'none'; "
+                          "form-action 'self'; frame-ancestors 'none'")
+                self.reply(200, PAGE.read_text().replace("__TOKEN__", self.token).replace("__NONCE__", nonce).encode(),
+                           "text/html; charset=utf-8", [("Content-Security-Policy", policy), ("X-Frame-Options", "DENY")])
             return
         if parts[0] == "file" and len(parts) >= 3:
             # Attachments and images in READMEs; the path can't leave the issue folder
@@ -614,8 +1423,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(200, target.read_bytes(), kind)
         if not self.allowed(True):
             return
+        if parts == ["api", "version"]:
+            # Changes when iss.html does or the server restarts, and the page reloads when it does
+            return self.reply(200, {"version": f"{STARTED}-{PAGE.stat().st_mtime_ns}"})
         if parts == ["api", "config"]:
-            return self.reply(200, {"root": tilde(ROOT) if ROOT else None})
+            # github is None until you've answered whether iss should manage your GitHub repos
+            return self.reply(200, {"root": tilde(ROOT) if ROOT else None, "github": read_settings().get("github") if ROOT else None})
         if ROOT is None:
             return self.reply(409, {"error": "Pick where your issues live first."})
         try:
@@ -630,6 +1443,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
+        with Handler.writing:
+            Handler.writes += 1
+        try:
+            self.post()
+        finally:
+            with Handler.writing:
+                Handler.writes -= 1
+                Handler.writing.notify_all()
+
+    def post(self):
         if not self.allowed(True):
             return
         parts = self.path.strip("/").split("/")
@@ -650,6 +1473,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(409, {"error": "Pick where your issues live first."})
             if parts == ["api", "setup", "github"]:
                 return self.reply(200, create_repo(data.get("name", "")))
+            answer = github_api(parts, data)
+            if answer is not None:
+                return self.reply(200, answer)
             if parts == ["api", "statuses"]:
                 return self.stream_statuses(data.get("urls", []))
             if parts == ["api", "suggest"]:
@@ -691,13 +1517,52 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass  # the page went away, e.g. a reload
 
 
+def watch(port):
+    """Restart in place when this file changes, after an edit or a git pull, on the same port and token.
+
+    The new version has to start before it replaces this one, so a file caught halfway through
+    being written, or one that fails to start, keeps the old one running; and a save or an upload
+    in progress is let finish first."""
+    me = Path(__file__).resolve()
+    stamp = lambda: (me.stat().st_mtime_ns, me.stat().st_size)
+    seen = stamp()
+    while True:
+        time.sleep(1)
+        try:
+            now = stamp()
+            if now == seen:
+                continue
+            # Until it stops changing, like a pull still writing it
+            for _ in range(20):
+                time.sleep(0.5)
+                if stamp() == now:
+                    break
+                now = stamp()
+            seen = now
+            check = subprocess.run([sys.executable, str(me), "selfcheck"], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"iss: couldn't check tools/iss ({e}), still on the old one", flush=True)
+            continue
+        if check.returncode or check.stdout.strip() != "iss ok":
+            why = (check.stderr.strip().splitlines() or [f"exit code {check.returncode}"])[-1]
+            print(f"iss: tools/iss doesn't start as it is ({why}), still on the old one", flush=True)
+            continue
+        with Handler.writing:
+            while Handler.writes:
+                Handler.writing.wait()
+            print("iss: tools/iss changed, restarting", flush=True)
+            os.execve(sys.executable, [sys.executable, str(me)],
+                      {**os.environ, RESTART: str(port), RESTART_TOKEN: Handler.token})
+
+
 def serve():
     global ROOT
     if ROOT and not ROOT.is_dir():
         print(f"iss: can't find your issues at {tilde(ROOT)}, opening setup again", flush=True)
         ROOT = None
-    Handler.token = secrets.token_urlsafe(24)
-    for port in range(PORT, PORT + 20):
+    Handler.token = os.environ.pop(RESTART_TOKEN, "") or secrets.token_urlsafe(24)
+    restarted = os.environ.pop(RESTART, "")
+    for port in ([int(restarted)] if restarted.isdigit() else []) + list(range(PORT, PORT + 20)):
         try:
             server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
             break
@@ -708,7 +1573,9 @@ def serve():
     Handler.port = port
     url = f"http://127.0.0.1:{port}/"
     print(f"iss: {'setting up at ' if ROOT is None else ''}{url}  (ctrl-c to stop)", flush=True)
-    threading.Timer(0.3, webbrowser.open, (url,)).start()
+    if not restarted:
+        threading.Timer(0.3, webbrowser.open, (url,)).start()
+    threading.Thread(target=watch, args=(port,), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -719,6 +1586,9 @@ def serve():
 
 def main(argv):
     global ROOT
+    if argv == ["selfcheck"]:
+        print("iss ok")  # what a running iss checks a new version with before restarting into it
+        return
     ROOT = load_config()
     if argv and not (ROOT and ROOT.is_dir()):
         sys.exit("iss: run iss first to pick where your issues live")
